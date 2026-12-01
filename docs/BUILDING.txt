@@ -1,0 +1,34 @@
+Building SMT IV Highres Options
+
+Requires Python 3, Pillow, and devkitARM from devkitPro. Set `DEVKITARM` if the
+toolchain is outside `/opt/devkitpro/devkitARM`. The required upstream source subset
+is already included under `vendor/`.
+
+Supply your own decrypted EU extraction with this layout:
+
+```text
+game/
+  exheader.bin
+  exefs/code.bin
+  romfs/...
+```
+
+The builder checks the executable SHA-256 before patching:
+
+```text
+834938d18d2b7c688311c46c27bed813d0d7a9f8e3cbb61da8a6a3f23d360ebd
+```
+
+```sh
+python3 -m pip install -r requirements.txt
+python3 tools/build_burroughs.py --dump /path/to/game --full-settings --runtime-assets --output build/release
+```
+
+The result is `build/release/smt4-eu-settings-runtime.zip`. The command runs all
+eight CPU suites and checks archive integrity. Reference RomFS reconstructions and
+image previews stay under the ignored build directory; they are not installed or
+included in the release ZIP.
+
+Checks execute ARM hooks for menu navigation, drawing positions, touch, rendering,
+camera/buttons, effects, FPS timing and preference FS IPC. GPU/FS services are
+modeled where necessary, so these checks do not replace console testing.

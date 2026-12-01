@@ -1,0 +1,28 @@
+Optional Ghosting/Bloom switches
+
+The EU instruction targets and equivalent operations are from the cheats
+published by gking53, "Shin Megami Tensei IV and IV:A Ghosting Fix":
+https://gbatemp.net/threads/shin-megami-tensei-iv-and-iv-a-ghosting-fix.684175/
+They are also included (with credit) in navewave's 60 FPS release:
+https://github.com/navewave/smt4-60fps-patch
+
+This build implements original conditional A32 wrappers, selecting native
+operations or the published cheat equivalents without runtime code writes.
+Ghosting On and Bloom On preserve native behavior; Off applies the respective
+fix/removal. Both default On; changes apply immediately and are saved with preferences.
+
+60 FPS interpolation, adaptive logic gate and vertical camera math: navewave
+https://github.com/navewave/smt4-60fps-patch
+MIT License, Copyright (c) 2026 navewave.
+Source supplied as smt4-60fps-patch-master.zip, commit:
+ca73f1af68e20e56e55c9837723c882db2cd472f
+The full original license is included as LICENSE-smt4-60fps.txt.
+
+Integration changes: EU-address translation; relocated native RX code and
+separate writable state; build-time hooks instead of runtime executable
+writes; native 30 FPS bypasses; frame-boundary selector with history epochs;
+adaptive gate state relocated from plugin BSS; existing C-stick/look/ZR owner
+retained as the single input owner. Vertical camera tilt is adapted from
+src/cam_stick.c and exposed alongside inversion, sensitivity, pitch limits
+and L+R tilt reset. Native ZL/ZR action selectors are added by this project.
+No upstream plugin or second IRRST client is included.
