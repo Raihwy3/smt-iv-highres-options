@@ -6,7 +6,7 @@ from arm_subset import Arm
 from check_burroughs import read_string,put_bytes
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 from build_patch import apply_ips
-STATE=0x4fa700
+STATE=0x4fe700
 
 def verify(dump,build):
     report=json.loads((build/'manifest.json').read_text());syms=report['symbols']

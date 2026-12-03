@@ -9,7 +9,7 @@ from arm_subset import Arm,signed
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'tools'))
 from build_patch import apply_ips
-S=0x500000
+S=0x504000
 ACTIVE=S+0x1d8
 F32=lambda v:struct.unpack('<I',struct.pack('<f',v))[0]
 
@@ -159,11 +159,12 @@ def verify(dump,build):
     # Cut/teleport guard vetoes blending large jumps.
     cpu.write(S+0x80,0,1);cpu.write(cam+4,F32(1000))
     count=len(mid);cpu.run(syms['hk_modelcalc']);assert len(mid)==count
-    # Final source/ELF audit: no runtime patch/cache SVCs survive adaptation;
+    # Final source/ELF audit: no per-frame patch/cache SVCs survive adaptation;
+    # a separate startup loader may flush its newly read code once.
     # upstream sections and writable tables have disjoint page ranges.
-    dis=subprocess.check_output(['/opt/devkitpro/devkitARM/bin/arm-none-eabi-objdump','-d',str(build/'options.elf')],text=True)
+    dis=subprocess.check_output(['/opt/devkitpro/devkitARM/bin/arm-none-eabi-objdump','-d','-j','.text',str(build/'options.elf')],text=True)
     assert not any('svc' in line and any(f'0x000000{x:02x}' in line for x in (0x91,0x92,0x93,0x94)) for line in dis.splitlines())
-    assert len(code)+0x100000==0x501000
+    assert len(code)+0x100000==0x505000
     return dict(passed=True,native_30fps_bypass_cases=bypasses,enabled_dispatch_cases=enabled_cases,frame_wrapper_input_parity=True,real_time_rate_cases=rates,hooks=len(sites),adaptive_60_and_30hz=True,
         repeated_switches=10,task_gate_and_model_whitelist=True,camera_and_model_midpoints=True,
         cut_veto=True,hardware_performance_tested=False,thumb_helpers_modeled=True)

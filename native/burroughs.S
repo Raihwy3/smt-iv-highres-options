@@ -23,6 +23,8 @@ smt_open_\name:
 category graphics, 1
 category controls, 2
 category audio, 3
+category gameplay, 4
+category partner, 5
 
 .macro category_icon name, number, icon
 .global smt_icon_\name
@@ -44,6 +46,8 @@ smt_icon_\name:
 category_icon graphics, 0, 66
 category_icon controls, 1, 75
 category_icon audio, 2, 61
+category_icon gameplay, 3, 58
+category_icon partner, 4, 52
 .endif
 
 .global smt_settings_draw_route
@@ -54,6 +58,8 @@ smt_settings_draw_route:
     cmp r4, #29
     cmpne r4, #30
     cmpne r4, #31
+    cmpne r4, #32
+    cmpne r4, #35
  .else
     cmp r4, #40
  .endif
@@ -232,4 +238,48 @@ wide_uv smt_uv_blur_legacy, 0x117e0c, s16, s1, s0, r6
 wide_uv smt_uv_hdr, 0x119318, s19, s18, s0, r7
 wide_uv smt_uv_hdr_overlay, 0x1193fc, s18, s0, s1, r1
 wide_uv smt_uv_hdr_blur, 0x119544, s16, s2, s3, r5
+.global smt_smirk_def_hook
+smt_smirk_def_hook:
+    mrs r12, cpsr
+    ldr r0, =0x4eff88
+    ldr r0, [r0]
+    tst r0, #2
+    movne r0, #0
+    ldrheq r0, [r8, #0xfa]
+    msr cpsr_f, r12
+    bx lr
+.global smt_smirk_hit_r0_hook
+smt_smirk_hit_r0_hook:
+    mrs r12, cpsr
+    ldr r0, =0x4eff88
+    ldr r0, [r0]
+    tst r0, #2
+    movne r0, #0
+    ldrheq r0, [r5, #0xc6]
+    msr cpsr_f, r12
+    bx lr
+.global smt_smirk_hit_r1_hook
+smt_smirk_hit_r1_hook:
+    mrs r12, cpsr
+    ldr r1, =0x4eff88
+    ldr r1, [r1]
+    tst r1, #2
+    movne r1, #0
+    ldrheq r1, [r5, #0xc6]
+    msr cpsr_f, r12
+    bx lr
+.global smt_weak_strip_smirk_hook
+smt_weak_strip_smirk_hook:
+    push {r3, lr}
+    sub sp, sp, #8
+    str r9, [sp]
+    ldr r3, [r4]
+    bl smt_weak_strip_smirk
+    add sp, sp, #8
+    pop {r3, pc}
+.global smt_skill_exec_hook
+smt_skill_exec_hook:
+    ldr r1, [r4]
+    ldr r2, [sp, #0x188]
+    b smt_skill_exec
 .ltorg

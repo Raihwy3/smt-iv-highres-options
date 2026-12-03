@@ -3,12 +3,14 @@
 #include "options.h"
 #include <stdint.h>
 #include "camera_options.h"
+#include "gameplay_options.h"
+#include "offline_addons.h"
 #define RENDER (*(volatile unsigned *)0x4eff00)
 #define LOOK (*(volatile unsigned *)0x4eff30)
 #define AUDIO ((volatile unsigned char *)0x44e0f8)
 #define FPS (*(volatile unsigned *)0x4eff84)
 #define EFFECTS (*(volatile unsigned *)0x4eff80)
-enum { ROW_DISPLAY,ROW_LOOK,ROW_BGM,ROW_SE,ROW_VOICE,ROW_GHOST,ROW_BLOOM,ROW_FPS,ROW_CAMERA,ROW_COUNT=ROW_CAMERA+CAM_OPTIONS };
+enum { ROW_DISPLAY,ROW_LOOK,ROW_BGM,ROW_SE,ROW_VOICE,ROW_GHOST,ROW_BLOOM,ROW_FPS,ROW_CAMERA,ROW_HAMA_MUDO=ROW_CAMERA+CAM_OPTIONS,ROW_SMIRK,ROW_ESTOMA,ROW_CHARON,ROW_COUNT };
 typedef struct {
     unsigned context,owner,row,first,previous,ready;
     int touch[3], origin_x,origin_y, touch_y;
@@ -43,12 +45,25 @@ extern void smt_audio_initialize_raw(void);
 extern int smt_audio_update_raw(void);
 extern void smt_game_animation(void*,unsigned,unsigned);
 extern int smt_animation_x(void*),smt_animation_y(void*);
-/* Root Settings is a command submenu. Only its three category entries
+extern void smt_addon_layout_load(unsigned);
+extern void *smt_addon_texture_load(unsigned,unsigned);
+extern void *smt_native_layout(unsigned,unsigned);
+extern void *smt_sprite_resource(unsigned,unsigned);
+extern void smt_native_sprite_descriptor(void*,void*,void*);
+extern void *smt_fcram_texture_load(unsigned,unsigned);
+extern void smt_free_buf(void*);
+extern void smt_free_tex(void*);
+extern void smt_camp_top_flush_raw(void*);
+#define LOADED_PORTRAIT (*(volatile unsigned *)0x4eff90)
+/* Root Settings is a command submenu. Only its four category entries
  * open option pages; option IDs remain independent of page row indices. */
-static const char *const sections[]={"Settings","Graphics","Controls","Audio"};
-static const char *const section_help[]={"Graphics options.","Camera and buttons.","Audio options."};
+static const char *const sections[]={"Settings","Graphics","Controls","Audio","Gameplay","Partner"};
+static const char *const section_help[]={"Graphics options.","Camera and buttons.","Audio options.","Apocalypse combat and partner options."};
+static unsigned partner_choice_for_row(unsigned r) {
+    return r<3?r+1:PARTNER_AUTO;
+}
 static unsigned row_count(void) {
-    return PAGE->section==1?4:PAGE->section==2?9:3;
+    return PAGE->section==0?4:PAGE->section==1?4:PAGE->section==2?9:PAGE->section==3?3:PAGE->section==4?4:3;
 }
 static unsigned option_row(unsigned index) {
     static const unsigned graphics[]={ROW_DISPLAY,ROW_FPS,ROW_GHOST,ROW_BLOOM};
@@ -57,6 +72,8 @@ static unsigned option_row(unsigned index) {
         ROW_CAMERA+CAM_VSPEED,ROW_CAMERA+CAM_UP_LIMIT,ROW_CAMERA+CAM_DOWN_LIMIT,
         ROW_CAMERA+CAM_LR_RESET,ROW_CAMERA+CAM_ZL,ROW_CAMERA+CAM_ZR};
     if(PAGE->section==2)return controls[index];
+    static const unsigned gameplay[]={ROW_HAMA_MUDO,ROW_SMIRK,ROW_ESTOMA,ROW_CHARON};
+    if(PAGE->section==4)return gameplay[index];
     return ROW_BGM+index;
 }
 static const unsigned percentages[]={50,75,100,125,150,175,200};
@@ -93,9 +110,12 @@ float smt_look_gain(void) {
 static unsigned buttons(void) {
     unsigned result=0;
     /* Query the same native mapper/repeat service as the existing page. */
-    const unsigned keys[]={0,1,8,4,3,5,6,9};
-    const unsigned bits[]={1,2,2,4,8,16,32,64};
-    for(unsigned i=0;i<8;i++) if(smt_game_key(keys[i],2)) result|=bits[i];
+    const unsigned keys[]={0,1,8,4,3,5,6,9,7};
+    const unsigned bits[]={1,2,2,4,8,16,32,64,256};
+    for(unsigned i=0;i<9;i++) if(smt_game_key(keys[i],2)) {
+        if(PAGE->section==5 && i==2) result|=512;
+        else if(PAGE->section==5 || i<8) result|=bits[i];
+    }
     return result;
 }
 static const char *audio_text(unsigned channel,bool help) {
@@ -107,14 +127,57 @@ static const char *audio_text(unsigned channel,bool help) {
 static void description(void) {
     static const char *const help[]={"Select a display mode.",
         "Adjust horizontal speed."};
+    if(PAGE->section==5) {
+        static const char *const phelp[]={
+            "Auto-selects an active party partner.",
+            "Lawful Samurai. Ice, Force, Support.",
+            "Chaotic Samurai. Fire, Phys, Debuff.",
+            "Neutral Samurai. Ice, Elec, Healing."
+        };
+        unsigned ch=partner_choice_for_row(PAGE->row);
+        smt_game_help(phelp[ch<PARTNER_COUNT?ch:0],0x323232ff);
+        return;
+    }
     unsigned row=PAGE->section?option_row(PAGE->row):0;
-    const char *value=!PAGE->section?section_help[PAGE->row]:row>=ROW_CAMERA?camera_help[row-ROW_CAMERA]:row<ROW_BGM?help[row]:row<=ROW_VOICE?
+    const char *value=!PAGE->section?section_help[PAGE->row]:
+        row==ROW_HAMA_MUDO?"Deals Light/Dark damage; Smirk adds IK.":
+        row==ROW_SMIRK?"Weak strips Smirk; attacks pierce.":
+        row==ROW_ESTOMA?"Estoma repels weaker foes on touch.":
+        row==ROW_CHARON?"Revive at River Styx for 0 Macca.":
+        row>=ROW_CAMERA?camera_help[row-ROW_CAMERA]:row<ROW_BGM?help[row]:row<=ROW_VOICE?
         audio_text(row-ROW_BGM,true):row==ROW_GHOST?
         "Toggle ghosting.":row==ROW_BLOOM?"Toggle bloom.":"Select 30 or 60 FPS.";
     smt_game_help(value,0x323232ff);
 }
+static void unload_portrait(void) {
+    unsigned prev=LOADED_PORTRAIT;
+    if(prev>=1 && prev<PARTNER_COUNT) {
+        void **res=(void **)smt_sprite_resource(3,1000*(prev-1));
+        if(res) {
+            if(res[3]){smt_free_buf(res[3]);res[3]=0;}
+            if(res[2]){smt_free_tex(res[2]);res[2]=0;}
+            res[4]=0;
+        }
+    }
+    LOADED_PORTRAIT=0;
+}
+static void sync_portrait(void) {
+    unsigned want=(PAGE->section==5)?partner_choice_for_row(PAGE->row):0;
+    if(want==LOADED_PORTRAIT)return;
+    unload_portrait();
+    if(want>=1 && want<PARTNER_COUNT) {
+        void *res=smt_sprite_resource(3,1000*(want-1));
+        if(res && !((void **)res)[2])(void)smt_fcram_texture_load(3,want-1);
+        LOADED_PORTRAIT=want;
+    }
+}
 void smt_full_category(unsigned category) {
     PAGE->section=category;
+    if(category==5) {
+        unsigned cur=BATTLE_PARTNER<PARTNER_COUNT?BATTLE_PARTNER:0;
+        PAGE->row=cur?cur-1:0;
+        PAGE->first=0;
+    }
 }
 void smt_full_begin(unsigned context,unsigned owner) {
     PAGE->context=context; PAGE->owner=owner;
@@ -165,8 +228,10 @@ static void changed(unsigned row) {
 static void select_row(unsigned row) {
     if(row==PAGE->row) return;
     PAGE->row=row;
-    if(row<PAGE->first) PAGE->first=row;
-    if(row>=PAGE->first+3) PAGE->first=row-2;
+    if(PAGE->section!=5) {
+        if(row<PAGE->first) PAGE->first=row;
+        if(row>=PAGE->first+3) PAGE->first=row-2;
+    }
     description();smt_menu_sound(0x100016c);
 }
 static void touch_end(void) {
@@ -183,16 +248,27 @@ static unsigned touch_input(int *direct) {
     if(PAGE->context==2 && !PAGE->section) {
         int y=smt_touch_y()-PAGE->origin_y-51;
         if(state==6) {
-            bool activate=PAGE->touch_count && y>=0 && y<81;
+            bool activate=PAGE->touch_count && y>=0 && y<108;
             PAGE->touch_count=0;
             if(!activate)return 0;
-            select_row(y<27?0:y<54?1:2);return 256;
+            select_row(y<27?0:y<54?1:y<81?2:3);return 256;
         }
         if(state==1 || state==2) {
             PAGE->touch_count++;
-            if(y>=0 && y<81)select_row(y<27?0:y<54?1:2);
+            if(y>=0 && y<108)select_row(y<27?0:y<54?1:y<81?2:3);
         } else PAGE->touch_count=0;
         return 0;
+    }
+    if(PAGE->section==5 && state==6) {
+        bool activate=PAGE->touch_count && !PAGE->swiping;
+        int tx=smt_touch_x()-PAGE->origin_x-3;
+        int ty=smt_touch_y()-PAGE->origin_y-14;
+        PAGE->touch_count=PAGE->swiping=0;
+        if(!activate || tx<0 || ty<0 || ty>=44)return 0;
+        unsigned slot=0;
+        while(tx>=79){tx-=79;slot++;}
+        if(slot>=3)return 0;
+        select_row(slot);return 1;
     }
     if(!PAGE->section && state==6) {
         bool activate=PAGE->touch_count && !PAGE->swiping;
@@ -200,7 +276,8 @@ static unsigned touch_input(int *direct) {
         PAGE->touch_count=PAGE->swiping=0;
         if(!activate || y<0 || y>=168)return 0;
         unsigned slot=y<56?0:y<112?1:2;
-        select_row(slot);return 256;
+        if(PAGE->first+slot>=row_count())return 0;
+        select_row(PAGE->first+slot);return 256;
     }
     if(state!=1 && state!=2) { PAGE->touch_count=PAGE->swiping=0;return 0; }
     int x=smt_touch_x()-PAGE->origin_x,y=smt_touch_y()-PAGE->origin_y;
@@ -222,7 +299,7 @@ static unsigned touch_input(int *direct) {
     while(within>=56) { within-=56;slot++; }
     if(slot>2) return 0;
     if(first) select_row(PAGE->first+slot);
-    if(!PAGE->section || PAGE->row!=PAGE->first+slot || within<24) return 0;
+    if(!PAGE->section || PAGE->section==5 || PAGE->row!=PAGE->first+slot || within<24) return 0;
     unsigned row=option_row(PAGE->row);
     unsigned count=slider_count(row);
     if(x>=103 && x<=219 && count) {
@@ -240,9 +317,11 @@ bool smt_full_update(unsigned owner) {
     if(PAGE->owner!=owner) return true;
     if(!PAGE->ready) {
         PAGE->ready=1;PAGE->previous=held;description();
+        if(PAGE->section==5)sync_portrait();
         int x=PAGE->origin_x,y=PAGE->origin_y;
         PAGE->touch[0]=PAGE->context==2 && !PAGE->section?
-            smt_touch_create(x,y+51,320,81):smt_touch_create(x+30,y+20,260,168);
+            smt_touch_create(x,y+51,320,108):PAGE->section==5?
+            smt_touch_create(x,y+12,240,44):smt_touch_create(x+30,y+20,260,168);
         return false;
     }
     unsigned fresh=held & ~PAGE->previous;
@@ -261,7 +340,7 @@ bool smt_full_update(unsigned owner) {
             PAGE->touch_count=PAGE->swiping=0;
             description();smt_menu_sound(0x100016e);return false;
         }
-        touch_end();smt_audio_save();smt_menu_sound(0x100016e);return true;
+        touch_end();unload_portrait();smt_audio_save();smt_menu_sound(0x100016e);PAGE->ready=0;return true;
     }
     unsigned vertical=fresh&48;
     if(vertical==16) select_row(PAGE->row?PAGE->row-1:row_count()-1);
@@ -272,6 +351,27 @@ bool smt_full_update(unsigned owner) {
             PAGE->parent_row=PAGE->row;PAGE->section=PAGE->row+1;
             if(PAGE->context==2){touch_end();PAGE->ready=0;}
             PAGE->row=PAGE->first=0;PAGE->touch_count=PAGE->swiping=0;
+            description();smt_menu_sound(0x100016d);
+        }
+        return false;
+    }
+    if(PAGE->section==5) {
+        unsigned horiz=fresh&12;
+        if(horiz==4) select_row(PAGE->row?PAGE->row-1:2);
+        if(horiz==8) select_row(PAGE->row==2?0:PAGE->row+1);
+        sync_portrait();
+        if(fresh&(256|512)) {
+            PAGE->first^=1;
+            smt_menu_sound(0x100016c);
+            return false;
+        }
+        if(fresh&64) {
+            BATTLE_PARTNER=PARTNER_AUTO;
+            description();smt_menu_sound(0x100016d);
+        } else if(fresh&1) {
+            unsigned next=partner_choice_for_row(PAGE->row);
+            if(!smt_partner_available(next)) { smt_menu_sound(0x100016f); return false; }
+            BATTLE_PARTNER=next;
             description();smt_menu_sound(0x100016d);
         }
         return false;
@@ -291,6 +391,15 @@ bool smt_full_update(unsigned owner) {
     } else if(row==ROW_FPS) {
         unsigned next=reset?0:FPS^1;
         if(next!=FPS) { FPS=next;changed(row); }
+    } else if(row==ROW_HAMA_MUDO || row==ROW_SMIRK || row==ROW_ESTOMA || row==ROW_CHARON) {
+        unsigned mask=row==ROW_HAMA_MUDO?GAMEPLAY_HAMA_MUDO:row==ROW_SMIRK?GAMEPLAY_SMIRK:
+            row==ROW_ESTOMA?GAMEPLAY_PASSIVE_ESTOMA:GAMEPLAY_FREE_CHARON;
+        unsigned next=reset?(GAMEPLAY_FLAGS&~mask):(GAMEPLAY_FLAGS^mask);
+        if(next!=GAMEPLAY_FLAGS) {
+            GAMEPLAY_FLAGS=next;
+            if(row==ROW_HAMA_MUDO)smt_gameplay_apply();
+            changed(row);
+        }
     } else if(row>=ROW_CAMERA) {
         unsigned option=row-ROW_CAMERA,count=smt_camera_choices(option),value=smt_camera_option(option);
         if(option==CAM_INVERT_X) {
@@ -329,7 +438,7 @@ static void blend(unsigned state) {
  * No config cards, volume bars, icons or min/max arrows belong to this list. */
 static void title_categories(int x,int y) {
     smt_game_group(2,17,1,x,y,0);
-    for(unsigned i=0;i<3;i++) {
+    for(unsigned i=0;i<4;i++) {
         int row_y=y+51+27*(int)i;
         if(i==PAGE->row)smt_game_group(2,17,2,x,row_y,2);
         const char *label=sections[i+1];
@@ -339,9 +448,75 @@ static void title_categories(int x,int y) {
         smt_game_text(4,i==PAGE->row?0x72e027ff:0x000000ff,label,(float)tx,(float)(row_y+5),0,0,1);
     }
 }
+__attribute__((noinline)) static void draw_quad(unsigned bank,unsigned id,unsigned uv,unsigned wh,int x,int y,unsigned dw,unsigned dh,unsigned layer,unsigned mode) {
+    const unsigned char *base=smt_native_layout(bank==3?29:bank,bank==3?73:id);
+    void *res=smt_sprite_resource(bank,id);
+    if(!base || !res || (bank==3 && !((void **)res)[2]))return;
+    const unsigned char *src=*(const unsigned char **)(base+12);
+    if(!src)return;
+    unsigned char d[20],p[80];unsigned o[16];
+    for(unsigned i=0;i<20;i++)d[i]=base[i];
+    for(unsigned i=0;i<80;i++)p[i]=src[i];
+    for(unsigned i=0;i<16;i++)o[i]=0;
+    if(wh) { *(uint16_t *)(d+0)=(uint16_t)(uv&0xffff);*(uint16_t *)(d+2)=(uint16_t)(uv>>16);*(uint16_t *)(d+4)=(uint16_t)(wh&0xffff);*(uint16_t *)(d+6)=(uint16_t)(wh>>16); }
+    *(short *)(d+8)=0;*(short *)(d+10)=0;
+    *(void **)(d+12)=p;
+    *(uint16_t *)(p+0)=(uint16_t)dw;*(uint16_t *)(p+2)=(uint16_t)dh;
+    if(mode!=2) {
+        uint32_t c=mode?0x3f800000u:0u;
+        uint32_t a=(mode==3)?0x3f0ccccdu:0x3f800000u;
+        for(unsigned i=0;i<4;i++) {
+            ((uint32_t *)p)[4+i*4+0]=c;((uint32_t *)p)[4+i*4+1]=c;
+            ((uint32_t *)p)[4+i*4+2]=c;((uint32_t *)p)[4+i*4+3]=a;
+        }
+    }
+    o[0]=2|0x8000;o[1]=(unsigned)x;o[2]=(unsigned)y;o[3]=layer;o[5]=dw;o[6]=dh;o[11]=0x10001;
+    smt_native_sprite_descriptor(res,d,o);
+}
+static void draw_partner_portrait(unsigned choice,int x,int y,unsigned w,unsigned h,unsigned layer) {
+    if(!choice || choice>=PARTNER_COUNT || choice!=LOADED_PORTRAIT)return;
+    draw_quad(3,1000*(choice-1),0,256|(256u<<16),x,y,w,h,layer,1);
+}
+static const char *const partner_names[]={"Auto","Jonathan","Walter","Isabeau"};
+static const char *const partner_titles[]={"Original SMT IV","Lawful Samurai","Chaotic Samurai","Neutral Samurai"};
+static const char *const partner_roles[]={"Random from party","Ice / Force / Support","Fire / Phys / Debuffs","Balanced / Healing"};
+extern void *smt_player_state(void);
+static unsigned fmt_u(char *out,unsigned v) {
+    char rev[8];unsigned n=0,at=0;
+    do { unsigned q=0; while(v>=10u){v-=10u;q++;} rev[n++]=(char)('0'+v); v=q; } while(v && n<8);
+    while(n) out[at++]=rev[--n];
+    out[at]=0;return at;
+}
+static void partner_draw_bottom(int x,int y) {
+    unsigned cur=BATTLE_PARTNER<PARTNER_COUNT?BATTLE_PARTNER:0;
+    /* Real SMT IV Party white top header bar (partypanel group 0, y=1..12) */
+    smt_game_group(2,25,0,x,y,11);
+    text(x+160-smt_game_text_width("Partner",2)/2,y-1,"Partner",0x181818ff);
+    /* 3 SMT IV Party cards using native partypanel sprites (Lv., HP/MP bars, EMPTY) */
+    for(unsigned i=0;i<3;i++) {
+        unsigned ch=partner_choice_for_row(i);
+        int avail=smt_partner_available(ch);
+        int cx=x+3+(int)i*79,cy=y+14;
+        bool sel=(i==PAGE->row);
+        smt_game_sprite(2,25,2,cx,cy,12);
+        if(avail) {
+            smt_game_sprite(2,25,3,cx,cy,13);
+            smt_game_sprite(2,25,4,cx,cy,13);
+            smt_game_sprite(2,25,5,cx,cy,14);
+            smt_game_sprite(2,25,9,cx,cy,14);
+        } else {
+            smt_game_sprite(2,25,14,cx,cy,13);
+        }
+        if(sel){smt_game_sprite(2,25,15,cx,cy,15);smt_game_sprite(2,25,16,cx,cy,15);}
+        const char *nm=partner_names[ch];
+        unsigned col=(ch==cur)?0x72e027ff:avail?0xffffffff:0x888888ff;
+        text(cx+38-smt_game_text_width(nm,2)/2,cy+1,nm,col);
+    }
+}
 void smt_full_draw(int x,int y) {
     PAGE->origin_x=x;PAGE->origin_y=y;
     if(PAGE->context==2 && !PAGE->section){title_categories(x,y);return;}
+    if(PAGE->section==5){partner_draw_bottom(x,y);return;}
 #ifdef SMT_RUNTIME_ASSETS
     smt_game_sprite(2,47,0,x,y,11);
     smt_game_sprite(2,47,1,x,y,11);
@@ -363,9 +538,15 @@ void smt_full_draw(int x,int y) {
             text(x+160-smt_game_text_width(label,2)/2,top+20,label,selected?0x72e027ff:0xe09800ff);
             continue;
         }
-        const char *label=row>=ROW_CAMERA?camera_labels[row-ROW_CAMERA]:row==ROW_DISPLAY?"Display Mode":row==ROW_LOOK?"Horizontal Sensitivity":row==ROW_GHOST?"Ghosting":row==ROW_BLOOM?"Bloom":row==ROW_FPS?"Frame Rate":audio_text(row-ROW_BGM,false);
+        const char *label=row==ROW_HAMA_MUDO?"Hama / Mudo":row==ROW_SMIRK?"Smirk":
+            row==ROW_ESTOMA?"Passive Estoma":row==ROW_CHARON?"Free Charon Revive":
+            row>=ROW_CAMERA?camera_labels[row-ROW_CAMERA]:row==ROW_DISPLAY?"Display Mode":row==ROW_LOOK?"Horizontal Sensitivity":row==ROW_GHOST?"Ghosting":row==ROW_BLOOM?"Bloom":row==ROW_FPS?"Frame Rate":audio_text(row-ROW_BGM,false);
         text(left+6,top+2,label,selected?0x72e027ff:0xe09800ff);
-        const char *value=row>=ROW_CAMERA?camera_value(row-ROW_CAMERA):row==ROW_DISPLAY?smt_mode_label((SmtMode)RENDER):row==ROW_LOOK?speeds[sensitivity()]:
+        const char *value=row==ROW_HAMA_MUDO?((GAMEPLAY_FLAGS&GAMEPLAY_HAMA_MUDO)?"Apocalypse":"Original"):
+            row==ROW_SMIRK?((GAMEPLAY_FLAGS&GAMEPLAY_SMIRK)?"Apocalypse":"Original"):
+            row==ROW_ESTOMA?((GAMEPLAY_FLAGS&GAMEPLAY_PASSIVE_ESTOMA)?"On":"Off"):
+            row==ROW_CHARON?((GAMEPLAY_FLAGS&GAMEPLAY_FREE_CHARON)?"On":"Off"):
+            row>=ROW_CAMERA?camera_value(row-ROW_CAMERA):row==ROW_DISPLAY?smt_mode_label((SmtMode)RENDER):row==ROW_LOOK?speeds[sensitivity()]:
             row==ROW_FPS?(FPS?"60 FPS":"30 FPS"):(EFFECTS&(row==ROW_GHOST?1:2))?"Off":"On";
         if(slider_count(row)) {
             smt_game_group(2,47,3,left,top,31);
@@ -383,17 +564,23 @@ void smt_full_draw(int x,int y) {
 }
 void smt_title_settings_begin(void) {
     smt_audio_initialize_raw();
-    smt_full_begin(2,*(unsigned *)0x44e2d0);
+    unsigned *title=*(unsigned **)0x44e300;
+    unsigned context=title && title[2]==3?3:2;
+    smt_full_begin(context,*(unsigned *)0x44e2d0);
+    if(context==3)smt_addons_begin();
 }
 int smt_title_settings_update(void) {
     unsigned *owner=*(unsigned **)0x44e2d0;
     if(!owner) return -1;
     if(owner[2]!=1) {
         int result=smt_audio_update_raw();
-        if(owner[2]==1) (void)smt_full_update((unsigned)owner);
+        if(owner[2]==1) {
+            if(PAGE->context==3)(void)smt_addons_update();
+            else (void)smt_full_update((unsigned)owner);
+        }
         return result;
     }
-    if(smt_full_update((unsigned)owner)) {
+    if(PAGE->context==3?smt_addons_update():smt_full_update((unsigned)owner)) {
         smt_game_animation((char*)owner+92,1,0);
         owner[2]=3;
     }
@@ -401,6 +588,119 @@ int smt_title_settings_update(void) {
 }
 int smt_title_settings_draw(void) {
     char *owner=*(char **)0x44e2d0;
-    if(owner) smt_full_draw(smt_animation_x(owner+92),smt_animation_y(owner+92));
+    if(owner) {
+        int x=smt_animation_x(owner+92),y=smt_animation_y(owner+92);
+        if(PAGE->context==3)smt_addons_draw(x,y);
+        else smt_full_draw(x,y);
+    }
     return 0;
+}
+
+int smt_title_addons_top(void) {
+    unsigned char *title=*(unsigned char **)0x44e300;
+    if(title)title[4]=1; /* Original upper-screen callbacks set this flag. */
+    if(PAGE->context==3 && *(void **)0x44e2d0)smt_addons_draw_top();
+    return 0;
+}
+
+__attribute__((noinline)) static void draw_status_uv(unsigned u,unsigned v,unsigned w,unsigned h,int x,int y,unsigned layer) {
+    draw_quad(26,31,u|(v<<16),w|(h<<16),x,y,w,h,layer,1);
+}
+void smt_camp_top_hook(void *gfx) {
+    if(PAGE->section==5 && PAGE->ready && PAGE->context!=2) {
+        static const char *const header_labels[]={"Partner   Auto","Samurai   Jonathan","Samurai   Walter","Samurai   Isabeau"};
+        static const char *const skills[4][4]={
+            {"Randomly chooses","from partners in","your party at","battle start."},
+            {"Bufu / Bufula","Zan / Zanma","Rakukaja","Media"},
+            {"Agi / Agilao","Critical Wave","Tarunda","Heat Wave"},
+            {"Zio / Zionga","Bufu / Bufula","Diarama","Megido"}
+        };
+        unsigned ch=partner_choice_for_row(PAGE->row);
+        unsigned cur=BATTLE_PARTNER<PARTNER_COUNT?BATTLE_PARTNER:0;
+        int avail=smt_partner_available(ch);
+        blend(0x76760000);
+        /* Real frosted white Status backdrop (pure white patch in status_up001) + native Status bars */
+        draw_quad(26,31,196|(4u<<16),8|(8u<<16),0,35,400,184,12,3);
+        smt_game_sprite(2,26,1,0,0,13);
+        smt_game_sprite(2,26,2,0,0,13);
+        smt_game_text(4,0xffffffff,header_labels[ch],16.f,14.f,0,0,1);
+        const char *st=(ch==cur)?"ACTIVE PARTNER":avail?"IN PARTY":"NOT IN PARTY";
+        text(384-smt_game_text_width(st,2),15,st,(ch==cur)?0x72e027ff:avail?0xf49800ff:0x909090ff);
+        if(!PAGE->first && ch!=PARTNER_AUTO) {
+            /* Page 1: Exact built-in SMT IV Status layout + real GuestParamData.tbb stats */
+            unsigned char *ps=(unsigned char *)smt_player_state();
+            unsigned lv=(ps && ps[0x76])?(unsigned)ps[0x76]:1u;
+            if(lv>84u)lv=84u;
+            unsigned hp=112u+(lv*612u)/100u,mp=82u+(lv*315u)/100u,pwr=50u+(lv*425u)/100u;
+            unsigned stat=lv+3u;
+            char num[20];
+            /* Lv box + Alignment badge */
+            smt_game_sprite(2,26,31,0,0,14);
+            fmt_u(num,lv);
+            text(50-smt_game_text_width(num,2),39,num,0x181818ff);
+            smt_game_group(2,26,2,60,40,14);
+            text(66,40,partner_titles[ch],0x505050ff);
+            /* HP & MP boxes + native yellow/green fill bars (numbers cleanly inside black boxes) */
+            smt_game_sprite(2,26,45,0,0,14);
+            smt_game_sprite(2,26,46,0,0,15);
+            smt_game_sprite(2,26,67,0,0,15);
+            unsigned at=fmt_u(num,hp);num[at++]='/';fmt_u(num+at,hp);
+            text(92-smt_game_text_width(num,2),63,num,0xffffffff);
+            smt_game_sprite(2,26,56,0,0,14);
+            smt_game_sprite(2,26,57,0,0,15);
+            smt_game_sprite(2,26,71,0,0,15);
+            at=fmt_u(num,mp);num[at++]='/';fmt_u(num+at,mp);
+            text(186-smt_game_text_width(num,2),63,num,0xffffffff);
+            /* 8 Elemental Affinity orange cards (Phys..Dark) + thin black native glyphs (spr 78=Rs, 79=Wk, 80=—) */
+            static const unsigned char aff_tbl[4][8]={
+                {80,80,80,80,80,80,80,80},
+                {80,80,79,78,80,78,78,80},
+                {80,80,78,79,80,80,80,78},
+                {80,80,80,80,80,80,78,78}
+            };
+            draw_status_uv(102,70,152,29,8,84,14);
+            for(unsigned i=0;i<8;i++) {
+                smt_game_sprite(2,26,aff_tbl[ch][i],8+(int)i*19+2,98,15);
+            }
+            /* 5 Stat bars (St, Dx, Ma, Ag, Lu) with native baked tick-meters and green fill */
+            for(unsigned i=0;i<5;i++) {
+                int sy=116+(int)i*16;
+                smt_game_sprite(2,26,104,0,sy,14);
+                smt_game_sprite(2,26,105+i,0,sy+2,15);
+                unsigned bw=stat>98u?98u:stat;
+                draw_quad(26,71,224|(39u<<16),2|(4u<<16),68,sy+5,bw,5,16,2);
+                fmt_u(num,stat);
+                text(62-smt_game_text_width(num,2),sy+1,num,0x181818ff);
+            }
+            /* Power box */
+            draw_status_uv(138,0,76,17,8,198,14);
+            fmt_u(num,pwr);
+            text(80-smt_game_text_width(num,2),199,num,0x181818ff);
+        } else {
+            /* Page 2: Profile + Skills in native Status pills */
+            draw_quad(26,154,0,0,14,42,170,16,14,0);
+            text(20,42,"Profile",0xf49800ff);
+            smt_game_group(2,26,2,14,61,14);
+            text(20,61,partner_titles[ch],0x505050ff);
+            smt_game_group(2,26,2,14,80,14);
+            text(20,80,partner_roles[ch],0x505050ff);
+            draw_quad(26,154,0,0,14,106,170,16,14,0);
+            text(20,106,"Skills",0xf49800ff);
+            for(unsigned i=0;i<4;i++) {
+                int sy=125+(int)i*20;
+                smt_game_group(2,26,2,14,sy,14);
+                text(20,sy,skills[ch][i],0x181818ff);
+            }
+        }
+        /* Real SMT IV Status bottom prompts ([L] Prev, ■ □ tab markers, Next [R]) */
+        smt_game_sprite(2,26,3,0,0,14);
+        smt_game_sprite(2,26,5,0,0,14);
+        smt_game_sprite(2,26,4,0,0,14);
+        smt_game_sprite(2,26,6,0,0,14);
+        smt_game_sprite(2,26,PAGE->first?7:14,PAGE->first?14:8,0,14);
+        smt_game_sprite(2,26,PAGE->first?14:7,PAGE->first?18:24,0,14);
+        /* Full-size character bust-up standing on the right side */
+        if(ch)draw_partner_portrait(ch,178,12,230,230,16);
+    }
+    smt_camp_top_flush_raw(gfx);
 }

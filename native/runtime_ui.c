@@ -20,16 +20,16 @@ static void string(unsigned char *dst,const char *src,unsigned n) {
     for(unsigned i=0;i<n;i++){dst[i]=(unsigned char)*src;if(*src)src++;}
 }
 static unsigned multiple(unsigned n,unsigned unit){while(n>=unit)n-=unit;return n==0;}
-/* These two already-mapped writable pages lie after the eight RX pages and
- * before the FPS tables at 0x4fb000. No heap ownership/allocation is needed. */
-#define CAMP_BUFFER ((unsigned char *)0x4f9000)
-#define CAMP_CAPACITY 0x1300
-#define TITLE_BUFFER ((unsigned char *)0x4fa300)
+/* These two already-mapped writable pages lie after the ten RX pages and
+ * before the FPS tables at 0x4ff000. No heap ownership/allocation is needed. */
+#define CAMP_BUFFER ((unsigned char *)0x4fd000)
+#define CAMP_CAPACITY 0x1400
+#define TITLE_BUFFER ((unsigned char *)0x4fe400)
 #define TITLE_CAPACITY 0x200
-#define LAYOUT_BUFFER ((unsigned char *)0x4fa500)
-_Static_assert(0x4f9000+CAMP_CAPACITY<=0x4fa300,"Runtime table buffers overlap");
-_Static_assert(0x4fa300+TITLE_CAPACITY<=0x4fa500,"Title/layout buffers overlap");
-_Static_assert(0x4fa500+480<=0x4fb000,"Runtime UI overlaps FPS tables");
+#define LAYOUT_BUFFER ((unsigned char *)0x4fe600)
+_Static_assert(0x4fd000+CAMP_CAPACITY<=0x4fe400,"Runtime table buffers overlap");
+_Static_assert(0x4fe400+TITLE_CAPACITY<=0x4fe600,"Title/layout buffers overlap");
+_Static_assert(0x4fe600<=0x4fe700,"Runtime UI overlaps preferences");
 /* The original table service remains responsible for resource readiness and
  * chunk lookup. Clone only the two chunks we actually extend/change. */
 void *smt_runtime_table(unsigned id,unsigned chunk) {
@@ -42,7 +42,7 @@ void *smt_runtime_table(unsigned id,unsigned chunk) {
     if(src==previous && cached)return cached;
     unsigned char *out;
     if(id==21) {
-        if(stride!=100 || !multiple(size,100) || size>CAMP_CAPACITY-416)return src;
+        if(stride!=100 || !multiple(size,100) || size>CAMP_CAPACITY-616)return src;
         const unsigned char *play=0;
         for(unsigned i=0;i<size;i+=100) {
             if(src[16+i]==40)return src; /* tolerate an older installed table */
@@ -50,11 +50,11 @@ void *smt_runtime_table(unsigned id,unsigned chunk) {
         }
         if(!play || play[1]!=9)return src;
         out=CAMP_BUFFER;
-        copy(out,src,size+16);*(unsigned *)(out+4)=size+400;
-        static const char *const help[]={"Change game settings.","Graphics options.","Camera and buttons.","Audio options."};
-        for(unsigned i=0;i<4;i++) {
+        copy(out,src,size+16);*(unsigned *)(out+4)=size+600;
+        static const char *const help[]={"Change game settings.","Graphics options.","Camera and buttons.","Audio options.","Apocalypse combat and partner options.","Choose your active battle partner."};
+        for(unsigned i=0;i<6;i++) {
             unsigned char *row=out+16+size+100*i;copy(row,play,100);
-            row[0]=i?28+i:40;row[1]=i?13:9;row[2]=i?0:13;row[3]=0;
+            row[0]=i==5?35:i?28+i:40;row[1]=i==5?4:i?13:9;row[2]=i?0:13;row[3]=0;
             string(row+4,help[i],82);
         }
         UI->camp=out;UI->camp_source=src;
@@ -64,6 +64,7 @@ void *smt_runtime_table(unsigned id,unsigned chunk) {
         copy(out,src,size+16);
         string(out+16+2*86,"Settings",22);
         string(out+16+2*86+22,"Change game settings.",64);
+        if(size>=4*86)string(out+16+3*86+22,"View installed add-on content.",64);
         UI->title=out;UI->title_source=src;
     }
     return out;
@@ -81,6 +82,8 @@ void smt_runtime_label(unsigned screen,unsigned id,unsigned sprite,int x,int y,u
     unsigned word;
     if(id==29 && (sprite==162 || sprite==205))word=3;
     else if(id==29 && sprite>=770 && sprite<776)word=(sprite-770)>>1;
+    else if(id==29 && (sprite==776 || sprite==777))word=4;
+    else if(id==29 && (sprite==778 || sprite==779))word=5;
     else {smt_game_sprite(screen,id,sprite,x,y,layer);return;}
     unsigned selected=sprite==205 || (sprite>=770 && (sprite&1));
     const uint8_t *letters=command_words[word];

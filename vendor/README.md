@@ -5,6 +5,6 @@
 `ca73f1af68e20e56e55c9837723c882db2cd472f`.
 
 Original MIT license: [LICENSE](smt4-60fps-patch-master/LICENSE).
-The original patch files and EU mapping are retained. The integration script
+The original patch files, EU/USA update mappings and BLZ decompressor are retained. The integration script
 performs address/state relocation and emits static hooks at build time.
 The upstream plugin and its independent input client are not built or shipped.

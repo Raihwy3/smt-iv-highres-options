@@ -38,10 +38,10 @@ def command_table(original, categories=False):
     # prevent navigation while other game actions own the camp menu.
     extra=bytes(row)
     if categories:
-        for command,description in ((29,b'Graphics options.'),(30,b'Camera and buttons.'),(31,b'Audio options.')):
+        for command,parent,description in ((29,13,b'Graphics options.'),(30,13,b'Camera and buttons.'),(31,13,b'Audio options.'),(32,13,b'Apocalypse combat and partner options.'),(35,4,b'Choose your active battle partner.')):
             if any(r[0]==command for r in rows):raise ValueError('Category command already occupied')
             child=bytearray(source)
-            child[:4]=bytes((command,13,0,0))
+            child[:4]=bytes((command,parent,0,0))
             child[4:86]=(description+b'\0').ljust(82,b'\0')
             extra+=child
     out = bytearray(original[:32] + payload + extra)
@@ -79,7 +79,7 @@ def build(dump, output, cstick=False, full=False, runtime=False):
         raise ValueError('Settings hook padding is not empty')
     output.mkdir(parents=True, exist_ok=True)
     objects = []
-    for source in ('menu_controller.c', 'config_adapter.c') + (('cstick.c',) if cstick else ()) + (('full_settings.c','fps_control.c','camera_options.c','preferences.c') if full else ()) + (('runtime_ui.c',) if runtime else ()):
+    for source in ('menu_controller.c', 'config_adapter.c') + (('cstick.c',) if cstick else ()) + (('full_settings.c','fps_control.c','offline_addons.c','gameplay_options.c','camera_options.c','preferences.c') if full else ()) + (('runtime_ui.c',) if runtime else ()):
         obj = output / (Path(source).stem + '.o')
         subprocess.run([str(ARM / 'arm-none-eabi-gcc'), '-DSMT_NATIVE_MENU', *(['-DSMT_FULL_SETTINGS'] if full else []), *(['-DSMT_RUNTIME_ASSETS'] if runtime else []), '-std=c11', '-Wall', '-Wextra', '-Werror',
                         '-Os', '-flto', '-mcpu=mpcore', '-marm', '-mfloat-abi=hard', '-mfpu=vfp',
@@ -107,8 +107,9 @@ def build(dump, output, cstick=False, full=False, runtime=False):
         objects.extend(fps_objects);fps_link=['-T',str(fps_ld)]
     elf, blob = output / 'options.elf', output / 'options.module'
     roots = ['smt_burroughs_open', 'smt_settings_update', 'smt_settings_draw', 'smt_renderer_apply',
-             'smt_settings_object_bytes', 'smt_settings_layout'] + (['smt_input_frame','smt_input_exit','smt_camera_key','smt_attack_input'] if cstick else []) + (['smt_open_graphics','smt_open_controls','smt_open_audio','smt_icon_graphics','smt_icon_controls','smt_icon_audio','smt_title_settings_begin','smt_title_settings_update','smt_title_settings_draw','smt_world_look_speed','smt_field_look_speed','smt_ghosting_uv','smt_bloom_left','smt_bloom_right','smt_camera_option','smt_camera_set_option','smt_camera_pitch_hook','smt_camera_view_hook','smt_menu_input']+[s['wrapper'] for s in fps_sites] if full else [])
+             'smt_settings_object_bytes', 'smt_settings_layout'] + (['smt_input_frame','smt_input_exit','smt_camera_key','smt_attack_input'] if cstick else []) + (['smt_open_graphics','smt_open_controls','smt_open_audio','smt_open_gameplay','smt_open_partner','smt_icon_graphics','smt_icon_controls','smt_icon_audio','smt_icon_gameplay','smt_icon_partner','smt_title_settings_begin','smt_title_settings_update','smt_title_settings_draw','smt_world_look_speed','smt_field_look_speed','smt_ghosting_uv','smt_bloom_left','smt_bloom_right','smt_camera_option','smt_camera_set_option','smt_camera_pitch_hook','smt_camera_view_hook','smt_menu_input']+[s['wrapper'] for s in fps_sites] if full else [])
     if runtime:roots+=['smt_runtime_table','smt_runtime_layout','smt_runtime_label']
+    if full:roots+=['smt_addons_begin','smt_addons_update','smt_addons_draw','smt_title_addons_top','smt_camp_top_hook','smt_gameplay_apply','smt_battle_partner_hook','smt_charon_fee_hook','smt_estoma_body_hook','smt_has_pierce_hook','smt_smirk_def_hook','smt_smirk_hit_r0_hook','smt_smirk_hit_r1_hook','smt_weak_strip_smirk_hook','smt_skill_exec_hook']
     subprocess.run([str(ARM / 'arm-none-eabi-gcc'), '-Os', '-flto', '-nostdlib',
                     '-mcpu=mpcore', '-marm', '-mfloat-abi=hard', '-mfpu=vfp',
                     '-Wl,--gc-sections',
@@ -157,7 +158,9 @@ def build(dump, output, cstick=False, full=False, runtime=False):
     word(0x18B68C, 0xE3A030BC, 0xE3A03000 | size, 'Allocate native panel plus private Settings state')
     word(0x18B6A8, 0xE3A010BC, 0xE3A01000 | size, 'Clear the complete enlarged panel')
     if full:
-        for command,name in ((29,'graphics'),(30,'controls'),(31,'audio')):
+        word(0x1ea208,0x0a000039,fps_branch(0x1ea208,0x1ea1f8,cond=0),
+             'Open installed add-on content locally using the native title panel')
+        for command,name in ((29,'graphics'),(30,'controls'),(31,'audio'),(32,'gameplay'),(35,'partner')):
             word(0x1d0680+4*command,0x1d067c,syms['smt_open_'+name], 'Open native Settings category '+name)
             address=0x2ccbd8+4*command
             original=struct.unpack_from('<I',code,address-BASE)[0]
@@ -211,6 +214,31 @@ def build(dump, output, cstick=False, full=False, runtime=False):
             for site,expected,name in ((0x2662ec,0xed840a19,'smt_camera_pitch_hook'),
                                        (0x25c4f4,0xec810a03,'smt_camera_view_hook')):
                 word(site,expected,branch(site,syms[name],True),'Native vertical camera and selected button recenter action')
+            for site in (0x1fc8ac,0x336d40):
+                word(site,branch(site,0x3c86b8,True),branch(site,syms['smt_battle_partner_hook'],True),
+                     'Select preferred battle partner and apply Gameplay skill rules')
+            word(0x318a68,branch(0x318a68,0x3bf6e4,True),branch(0x318a68,syms['smt_charon_fee_hook'],True),
+                 'Optional Free Charon Revive at River Styx')
+            word(0x2d2d6c,branch(0x2d2d6c,0x253b10,True),branch(0x2d2d6c,syms['smt_estoma_body_hook'],True),
+                 'Optional Passive Estoma on 3D dungeon enemy contact')
+            for site in (0x2285fc,0x228d5c,0x2296a4,0x229838,0x3bd518):
+                word(site,branch(site,0x22abe4,True),branch(site,syms['smt_has_pierce_hook'],True),
+                     'Optional Apocalypse Smirk resistance/null/drain pierce')
+            for site in (0x228cc0,0x228e34,0x229148):
+                word(site,0xe1d80fba,branch(site,syms['smt_smirk_def_hook'],True),
+                     'Optional Apocalypse Smirk removal of defender unfair dodge and weakness immunity')
+            word(0x228928,0xe1d50cb6,branch(0x228928,syms['smt_smirk_hit_r0_hook'],True),
+                 'Optional Apocalypse Smirk removal of defender hit-rate penalty (attacker Smirk path)')
+            word(0x228968,0xe1d51cb6,branch(0x228968,syms['smt_smirk_hit_r1_hook'],True),
+                 'Optional Apocalypse Smirk removal of defender 15% hit-rate penalty')
+            word(0x3ce70c,branch(0x3ce70c,0x2289b4,True),branch(0x3ce70c,syms['smt_weak_strip_smirk_hook'],True),
+                 'Optional Apocalypse Smirk removal on defender when hit by a weakness')
+            word(0x3ccd6c,branch(0x3ccd6c,0x2ae454,True),branch(0x3ccd6c,syms['smt_skill_exec_hook'],True),
+                 'Optional Apocalypse Hama/Mudo Smirk instant-kill bonus')
+            for site,expected in ((0x1eb21c,0x20fd78),(0x1eb230,0x21f388)):
+                word(site,expected,syms['smt_title_addons_top'], 'Draw offline add-on details in both upper-screen eyes')
+            word(0x18b250,branch(0x18b250,0x2c1bb8,True),branch(0x18b250,syms['smt_camp_top_hook'],True),
+                 'Draw highlighted partner bust-up portrait on Camp upper screen')
             for site,expected,name in ((0x1ea3d0,branch(0x1ea3d0,0x2f4cf0,True),'smt_title_settings_begin'),
                                        (0x2f4ed0,0x1ea944,'smt_title_settings_update'),
                                        (0x2f4ee8,0x2cb024,'smt_title_settings_draw')):
@@ -316,9 +344,12 @@ def build(dump, output, cstick=False, full=False, runtime=False):
             raise ValueError('Title menu label differs from checked EU assets')
         title[start:start+22]=b'Settings\0'.ljust(22,b'\0')
         title[start+22:start+86]=b'Change game settings.\0'.ljust(64,b'\0')
+        start=chunk[0]+16+3*86
+        title[start+22:start+86]=b'View installed add-on content.\0'.ljust(64,b'\0')
         (asset_destination/'romfs/title').mkdir(exist_ok=True)
         (asset_destination/'romfs/title/TitleTable.tbb').write_bytes(title)
     report = dict(runtime_assets=runtime,native_style_assets=[] if runtime else list(assets), title_id='0004000000141C00', label='Settings', parent='Burroughs',
+                  offline_addons=full,
                   command_id=40, parent_group=9,
                   renderer='Original / Native 2D / High-res 2D / Supersample 2D / Supersample 3D',
                   changing_display_modes_available=True, automatic_apply=True,
@@ -330,7 +361,7 @@ def build(dump, output, cstick=False, full=False, runtime=False):
                   preferences=('Graphics/controls: private SD settings.dat; audio: native config state/save path' if full else 'Session only; not saved to SD'), module_bytes=len(payload),
                   renderer_fix='Restore separate stereo menu eyes and native UI depth; run secondary-eye effects in Supersample 3D and sample full-height captures for both eyes',
                   module_address=hex(module_address),
-                  native_cstick=cstick,native_zr_attack=cstick,camera_options=full,button_actions=full,settings_categories=['Graphics','Controls','Audio'] if full else [],native_settings_group=13 if full else None,category_commands=[29,30,31] if full else [],full_settings=full,effect_switches=full,fps_switch=full,fps_default=30,fps_target_options=[30,60],fps_upstream_commit='ca73f1af68e20e56e55c9837723c882db2cd472f',new3ds_clock_804mhz=full,extension_image_end=hex(IMAGE_END if full else module_limit),extension_rx_bytes=module_limit-module_address,
+                  native_cstick=cstick,native_zr_attack=cstick,camera_options=full,button_actions=full,settings_categories=['Graphics','Controls','Audio','Gameplay'] if full else [],native_settings_group=13 if full else None,category_commands=[29,30,31,32] if full else [],full_settings=full,effect_switches=full,fps_switch=full,fps_default=30,fps_target_options=[30,60],fps_upstream_commit='ca73f1af68e20e56e55c9837723c882db2cd472f',new3ds_clock_804mhz=full,extension_image_end=hex(IMAGE_END if full else module_limit),extension_rx_bytes=module_limit-module_address,
                   bootstrap_address=hex(MENU_CAVE) if cstick else None,
                   layeredfs_reserved=[hex(LAYEREDFS_START), hex(MENU_CAVE)],
                   native_object_bytes=size, private_layout=list(layout),
@@ -366,6 +397,8 @@ if __name__ == '__main__':
         subprocess.run([sys.executable,str(ROOT/'tests/check_effect_options.py'),'--dump',str(args.dump),'--build',str(args.output)],check=True)
     if args.cstick:
         subprocess.run([sys.executable,str(ROOT/'tests/check_cstick.py'),'--dump',str(args.dump),'--build',str(args.output)],check=True)
+    if args.full_settings:
+        subprocess.run([sys.executable,str(ROOT/'tests/check_offline_addons.py'),'--dump',str(args.dump),'--build',str(args.output)],check=True)
     archive_path = args.output / ('smt4-eu-settings-runtime.zip' if args.runtime_assets else 'smt4-eu-settings-complete.zip' if args.full_settings else 'smt4-eu-settings-native-cstick.zip' if args.cstick else 'smt4-eu-settings-stereo-effects.zip')
     with zipfile.ZipFile(archive_path, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
         for path in sorted((args.output / 'luma').rglob('*')):
@@ -374,7 +407,7 @@ if __name__ == '__main__':
                     raise ValueError('Unexpected file in menu patch payload')
                 archive.write(path, path.relative_to(args.output))
         archive.write(ROOT / ('docs/RUNTIME_SETTINGS_TEST.txt' if args.runtime_assets else 'docs/FULL_SETTINGS_TEST.txt' if args.full_settings else 'docs/NATIVE_CSTICK_TEST.txt' if args.cstick else 'docs/BURROUGHS_UI_TEST.txt'), 'README.txt')
-        for name in ('manifest.json', 'native-ui-checks.json', 'auto-renderer-checks.json') + (('native-cstick-checks.json',) if args.cstick else ()) + (('effect-options-checks.json','fps-checks.json','camera-options-checks.json','preferences-checks.json') if args.full_settings else ()):
+        for name in ('manifest.json', 'native-ui-checks.json', 'auto-renderer-checks.json') + (('native-cstick-checks.json',) if args.cstick else ()) + (('effect-options-checks.json','fps-checks.json','camera-options-checks.json','preferences-checks.json','offline-addons-checks.json') if args.full_settings else ()):
             archive.write(args.output / name, name)
         if args.runtime_assets:archive.write(args.output/'runtime-ui-checks.json','runtime-ui-checks.json')
         if args.full_settings:

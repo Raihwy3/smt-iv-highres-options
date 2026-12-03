@@ -6,14 +6,14 @@ import json,re,struct,subprocess
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 UP=ROOT/'vendor/smt4-60fps-patch-master'
-STATE=0x500000
+STATE=0x504000
 ACTIVE=STATE+0x1d8
-RX_END=0x4f9000
-IMAGE_END=0x501000
+RX_END=0x4fd000
+IMAGE_END=0x505000
 
 def translate(a,mapping):
     if 0x4efe38<=a<0x4f0000:return STATE+a-0x4efe38
-    if 0x4f0000<=a<0x4f5000:return a+0xb000
+    if 0x4f0000<=a<0x4f5000:return a+0xf000
     return mapping.get(a,a)
 
 def replace_body(src,name,body):
@@ -31,9 +31,9 @@ def encode_branch(src,dst,link=False,cond=14):
     assert diff%4==0 and -(1<<25)<=diff<(1<<25)
     return cond<<28|0x0a000000|(int(link)<<24)|((diff>>2)&0xffffff)
 
-def prepare(output,stock,arm):
+def prepare(output,stock,arm,region='eu'):
     out=output/'fps';out.mkdir(exist_ok=True)
-    mapping={int(k,16):int(v,16) for k,v in json.loads((UP/'ports/eu.json').read_text()).items()}
+    mapping={int(k,16):int(v,16) for k,v in json.loads((UP/f'ports/{region}.json').read_text()).items()}
     game={'InputUpdate':0x10b578,'ScreenFadeUpdate':0x102438,'UpdateFrame_cont':0x368810,
         'SetPosA_cont':0x28c8b0,'SetPosB_cont':0x29a2b8,'GetGameCamera':0x2c5218,
         'ModelCalc':0x115b74,'CamSetLookAt_abs':0x2c20a8,'CamUpdateStereo_abs':0x2bcbb0,
@@ -77,7 +77,7 @@ def prepare(output,stock,arm):
         if (word>>25)&7==5:
             target=a+8+(((word&0xffffff)^0x800000)-0x800000)*4
             wrappers.append(f'b smt_fps_native_{target:x}');game[f'smt_fps_native_{target:x}']=target
-        elif a==0x108878:wrappers.extend(['ldr r1,=0x108a78','bx lr'])
+        elif a==mapping[0x108878]:wrappers.extend([f'ldr r1,=0x{mapping[0x108a78]:x}','bx lr'])
         else:
             wrappers.append(f'.word 0x{word:x}')
             wrappers.append('bx lr' if s['kind']=='bl' else f'b smt_fps_native_{a+4:x}')

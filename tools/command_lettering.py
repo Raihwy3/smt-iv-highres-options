@@ -28,8 +28,11 @@ GLYPHS = {
     'd': ((456,84,6,0),(326,140,7,0)),  # Mido: full-size d, not condensed Sword
     'e': ((411,96,6,0),(271,112,5,0)),  # Delete
     'g': ((465,180,6,0),(384,0,6,0)),   # Config
+    'm': ((421,24,8,0),(282,28,9,0)),   # Item
+    'y': ((424,216,7,0),(333,0,8,0)),   # Party
+    'P': ((405,216,8,0),(311,0,9,0)),   # Party
 }
-WORDS = ('Graphics','Controls','Audio','Settings')
+WORDS = ('Graphics','Controls','Audio','Settings','Gameplay','Partner')
 
 def glyph(char,selected):
     x,y,width,dy=GLYPHS[char][selected]
@@ -37,7 +40,7 @@ def glyph(char,selected):
     # their original borders end at row 11. Later rows can contain shadows
     # from a neighboring label or a neighboring descender (App's p).
     top=2 if selected and char in 'auo' else 0
-    height=(14 if selected and char in 'pg' else 12)-top
+    height=(14 if selected and char in 'pgy' else 12)-top
     # Idle App's neighboring p also leaves two detached pixels below A.
     if not selected and char=='A':height=10
     return x,y+top,width,height,dy+top

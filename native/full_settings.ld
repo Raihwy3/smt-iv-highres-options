@@ -1,6 +1,6 @@
-/* Native C-stick extension. Bootstrap protects eight added code pages RX.
+/* Native options and offline DLC browser. Bootstrap protects ten code pages RX.
  * Input/preferences use the original writable tail; interpolation tables and
- * timing state use separate writable pages at 0x4fb000..0x501000. */
+ * timing state use separate writable pages at 0x4ff000..0x505000. */
 smt_game_settings_initialize = 0x18b660;
 smt_game_settings_update = 0x18b878;
 smt_game_settings_draw = 0x18b39c;
@@ -14,7 +14,7 @@ smt_game_sprite = 0x2bf4b4;
 smt_game_group = 0x2bf5ac;
 smt_native_held = 0x2c1828;
 smt_native_attack = 0x2567c0;
-__smt_extension_rx_size = 0x8000;
+__smt_extension_rx_size = 0xc000;
 SECTIONS {
     .bootstrap 0x3fe800 : { KEEP(*(.bootstrap)) }
     ASSERT(SIZEOF(.bootstrap) <= 0x800, "Bootstrap exceeds reserved text padding")
@@ -25,7 +25,7 @@ SECTIONS {
     .data : { *(.data*) *(.bss*) *(COMMON) }
     /DISCARD/ : { *(.ARM.attributes) *(.comment) *(.ARM.exidx*) *(.ARM.extab*) }
     ASSERT(SIZEOF(.data) == 0, "Settings state must not live in executable padding")
-    ASSERT(. <= 0x4f9000, "Native input/settings extension exceeds eight RX pages")
+    ASSERT(. <= 0x4fd000, "Native input/settings extension exceeds ten RX pages")
     /* Constructor size/offsets are build assertions, not runtime resources.
      * INFO keeps this section out of the flat executable module. */
     .smt_layout 0 (INFO) : { *(.smt_layout) }
@@ -61,3 +61,27 @@ smt_audio_save = 0x2e0ca8;
 
 smt_native_menu = 0x24c504;
 
+
+/* Native DLC cache setup, as used by AOCMain. */
+smt_addon_layout_load = 0x2c4e7c;
+smt_addon_texture_load = 0x2c5b0c;
+
+/* Gameplay options: SkillData table access and Apocalypse mechanics hooks. */
+smt_table_handle = 0x2c0f18;
+smt_table_data = 0x2c0ef0;
+smt_table_count = 0x2c0ea0;
+smt_guest_state = 0x2b6ec0;
+smt_set_battle_partner_raw = 0x3c86b8;
+smt_charon_fee_raw = 0x3bf6e4;
+smt_field_mgr = 0x2c2b70;
+smt_player_state = 0x2b674c;
+smt_enemy_set_state_raw = 0x253b10;
+smt_has_pierce_raw = 0x22abe4;
+smt_roll_smirk_raw = 0x2289b4;
+smt_set_smirk_raw = 0x22aa74;
+smt_get_skill_row_raw = 0x2ae454;
+smt_battle_unit_extra = 0x27dd08;
+smt_fcram_texture_load = 0x2e14fc;
+smt_free_buf = 0x2c43b4;
+smt_free_tex = 0x2c0ac0;
+smt_camp_top_flush_raw = 0x2c1bb8;

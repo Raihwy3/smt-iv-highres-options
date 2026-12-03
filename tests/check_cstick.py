@@ -141,7 +141,12 @@ def verify(build,dump):
         assert any(w>>27==30 and (w>>24)&7==number//24 and w & 1<<(number%24) for w in caps)
     assert code[0x377000:0x3f1000]==bytes(0x3f1000-0x377000),'Original BSS must start zeroed'
     # LayeredFS's loader may overwrite only its reservation, never bootstrap.
-    poisoned=bytearray(code);poisoned[0x2fe69c:0x2fe800]=bytes([0xff])*0x164
+    poisoned=bytearray(code)
+    loader_start=struct.unpack_from('<I',original,0x18)[0]
+    loader_end=0x3fe800-0x100000
+    assert loader_start < loader_end
+    poisoned[loader_start:loader_end]=bytes([0xff])*(loader_end-loader_start)
+    assert len(poisoned)==len(code)
     code=bytes(poisoned)
     boot=[]
     for fail in (None,'pid','open','protect'):
@@ -151,6 +156,13 @@ def verify(build,dump):
         def clear(cpu):
             assert cpu.r[:13]==saved and cpu.protected
             cleared.append(True)
+        if 'smt_sd_load' in syms:
+            # The SD loader has its own file/mapping/permissions integration
+            # suite. Here check its entry wrapper's register/exit contract.
+            def loaded(cpu):
+                cpu.protected=fail is None
+                cpu.r[0]=0 if fail is None else 0xffffffff
+            m.stubs[syms['smt_sd_load']]=loaded
         m.stubs[0x100024]=clear
         m.run(0x100000,stop=0x100004)
         assert m.exited==bool(fail) and len(cleared)==int(not fail)
@@ -238,13 +250,13 @@ def verify(build,dump):
         assert outputs==[bits(expected)]*2,(x,outputs,expected)
         yaw.append(expected)
     # Global native query is byte-identical: C-stick cannot generate menu L/R.
-    assert code[0x1c1828:0x1c1a80]==stock[0x1c1828:0x1c1a80]
+    assert code[0x2c1828-0x100000:0x2c1a80-0x100000]==stock[0x2c1828-0x100000:0x2c1a80-0x100000]
     zr_cases=0
     if manifest.get('native_zr_attack'):
         sites=(0x1fa998,0x2c9948,0x2c9978,0x2c999c,0x2c99c0)
         for site in sites:
             assert struct.unpack_from('<I',code,site-0x100000)[0]==branch(site,syms['smt_attack_input'],True)
-        assert code[0x1567c0:0x1567f0]==stock[0x1567c0:0x1567f0]
+        assert code[0x2567c0-0x100000:0x2567f0-0x100000]==stock[0x2567c0-0x100000:0x2567f0-0x100000]
         # Execute the real X + bottom-touch helper and preserve input locks.
         for index in range(8):
             for keys,expected in ((0,0),(0x4000,0),(0x8000,1),(0x8000,0),(0,0),(0x8000,1),(0,0)):

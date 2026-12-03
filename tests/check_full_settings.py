@@ -60,7 +60,9 @@ def verify(dump,build):
     title=tables((romfs/'title/TitleTable.tbb').read_bytes())
     assert title[0][2][2*86:2*86+22].split(b'\0')[0]==b'Settings'
     assert title[0][2][:2*86]==old_title[0][2][:2*86]
-    assert title[0][2][3*86:]==old_title[0][2][3*86:] and title[1][2]==old_title[1][2]
+    assert title[0][2][3*86:3*86+22]==old_title[0][2][3*86:3*86+22]
+    assert title[0][2][3*86+22:].split(b'\0')[0]==b'View installed add-on content.'
+    assert title[1][2]==old_title[1][2]
     assert struct.unpack_from('<I',code,0x1ea3d0-0x100000)[0]==branch(0x1ea3d0,syms['smt_title_settings_begin'],True)
     assert struct.unpack_from('<I',code,0x2f4ed0-0x100000)[0]==syms['smt_title_settings_update']
     assert struct.unpack_from('<I',code,0x2f4ee8-0x100000)[0]==syms['smt_title_settings_draw']
@@ -116,7 +118,7 @@ def verify(dump,build):
     m.write(0x43da90,parent);m.write(parent+0x98,9,1);m.write(parent+0x18,6)
     selected=[6]
     m.stubs[0x29ec10]=lambda cpu:cpu.r.__setitem__(0,selected[0])
-    assert native_group(m,13)==[29,30,31]
+    assert native_group(m,13)==[29,30,31,32]
     settings_record=m.run(0x292b50,[40])
     # Execute the native child-group decision and dispatch. A group must never
     # allocate the option owner: its children are native command icons.
@@ -137,7 +139,7 @@ def verify(dump,build):
     m.r[4]=parent
     m.run(0x32d15c,stop=0x32d1a0)
     assert m.read(parent+0x98,1)==13 and m.read(parent+0x99,1)==9
-    assert widget_counts==[3]
+    assert widget_counts==[4]
     # Native Back searches for the command owning this group and finds
     # Settings's parent Burroughs, without a hardcoded custom back screen.
     m.r[4]=parent;m.run(0x332fa8,stop=0x3330a4)
@@ -415,8 +417,8 @@ def verify(dump,build):
     t.stubs[0x2befd0]=lambda cpu:cpu.r.__setitem__(0,0)
     t.stubs[0x2befc4]=lambda cpu:cpu.r.__setitem__(0,0)
     title_font=(dump/'romfs/font/rodin_16_16.bcfnt').read_bytes();cwdh=title_font.index(b'CWDH')
-    title_widths={s:sum(title_font[cwdh+18+3*(ord(c)-32)] for c in s) for s in ('Graphics','Controls','Audio')}
-    assert title_widths=={'Graphics':57,'Controls':56,'Audio':38}
+    title_widths={s:sum(title_font[cwdh+18+3*(ord(c)-32)] for c in s) for s in ('Graphics','Controls','Audio','Gameplay')}
+    assert title_widths['Graphics']==57 and title_widths['Controls']==56 and title_widths['Audio']==38
     t.stubs[0x2b7178]=lambda cpu:cpu.r.__setitem__(0,title_widths[read_string(cpu,cpu.r[0])])
     def title_text(cpu):
         assert cpu.r[0]==4 and number(cpu.fp[4])==1
@@ -427,14 +429,14 @@ def verify(dump,build):
     def title_draw():
         title_draws.clear();title_groups.clear();t.run(syms['smt_title_settings_draw'])
         assert title_groups==[[2,17,1,0,0,0],[2,17,2,0,51+27*t.read(PAGE+8),2]]
-        assert [d[0] for d in title_draws]==['Graphics','Controls','Audio']
+        assert [d[0] for d in title_draws]==['Graphics','Controls','Audio','Gameplay']
         for i,(name,color,x,y) in enumerate(title_draws):
             assert y==56+27*i and x==76+(168-title_widths[name])//2
             assert x==int(x), 'Half-pixel title text blurs odd-width words'
             assert color==(0x72e027ff if i==t.read(PAGE+8) else 0xff)
     title_draw()
     target=t.read(PAGE+24)
-    assert [t.read(title_registry+10+target*8+i*2,2) for i in range(4)]==[0,51,320,81]
+    assert [t.read(title_registry+10+target*8+i*2,2) for i in range(4)]==[0,51,320,108]
     keys.add((6,2));t.run(syms['smt_title_settings_update']);keys.clear();t.run(syms['smt_title_settings_update'])
     assert t.read(PAGE+8)==1 and title_help[-1]=='Camera and buttons.'
     title_draw()

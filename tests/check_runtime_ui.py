@@ -42,7 +42,7 @@ def verify(dump,build):
     m.write(relocated+4,6000);assert get(21)==relocated
     put_bytes(m,relocated,original[21,0]);replacement=get(21);assert replacement==camp
     assert m.read(0x4effd0+8)==relocated
-    assert camp==0x4f9000 and title==0x4fa300
+    assert camp==0x4fd000 and title==0x4fe400
     # Native command geometry must be returned untouched. Use the actual EU
     # descriptor positions rather than another custom spacing constant.
     raw_ttd=(dump/'romfs/tex/commandmenu.ttd').read_bytes()
@@ -73,7 +73,7 @@ def verify(dump,build):
             ink=[(x,y) for y in range(h) for x in range(w)
                  if atlas.getpixel((sx+x,sy+y))[0]*atlas.getpixel((sx+x,sy+y))[3]>180*255]
             assert ink
-            if char not in 'pg':assert max(y for x,y in ink)+dy==(9 if selected else 8),(char,selected)
+            if char not in 'pgy':assert max(y for x,y in ink)+dy==(9 if selected else 8),(char,selected)
     for char in 'Audio':assert glyph(char,1)[3]+glyph(char,1)[4]<=12
     assert glyph('A',0)[3]==10
     controls,_=layout('Controls',1)

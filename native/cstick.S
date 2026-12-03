@@ -4,6 +4,17 @@
 .section .bootstrap,"ax",%progbits
 .global smt_cstick_bootstrap
 smt_cstick_bootstrap:
+.ifdef SMT_SD_LOADER
+    push {r0-r12,lr}
+    bl smt_sd_load
+    cmp r0,#0
+    bmi 1f
+    pop {r0-r12,lr}
+    bl 0x100024
+    b 0x100004
+1:  svc 0x03
+    b 1b
+.else
     push {r0-r12,lr}
     ldr r1, =0xffff8001
     svc 0x35
@@ -30,6 +41,7 @@ smt_cstick_bootstrap:
     b 0x100004
 1:  svc 0x03
     b 1b
+.endif
 .ltorg
 .section .text,"ax",%progbits
 .global smt_input_frame, smt_input_exit

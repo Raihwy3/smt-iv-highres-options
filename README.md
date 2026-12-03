@@ -1,21 +1,29 @@
 # SMT IV Highres Options
 
-Display and control options for the **European release of Shin Megami Tensei IV**.
+Display, control, and SMT IV: Apocalypse gameplay options for **Shin Megami Tensei IV**, plus an offline **Add-On Content** browser.
 
-Title ID: `0004000000141C00`.
+| Version | Title ID |
+| --- | --- |
+| Europe | `0004000000141C00` |
+| USA base game | `00040000000E5C00` |
+| USA, with the update installed | `00040000000E5C00` |
 
-Open **Settings** from Burroughs or the title screen to access Graphics, Controls
-and Audio. Changes take effect immediately, and your settings are saved automatically.
+Open **Settings** from Burroughs or the title screen to access Graphics, Controls,
+Audio and Gameplay. In-game, open **Party → Partner** to choose your active battle
+partner. Changes take effect immediately, and your settings are saved automatically.
 
 ## Install
 
-1. Download the patch ZIP from [Releases](https://github.com/Raihwy3/smt-iv-highres-options/releases).
-2. Copy its `luma` folder to the root of your SD card, replacing **both** included files:
-   - `luma/titles/0004000000141C00/code.ips`
-   - `luma/titles/0004000000141C00/exheader.bin`
+1. Download the patch ZIP for your region from [Releases](https://github.com/Raihwy3/smt-iv-highres-options/releases).
+2. Copy its `luma` folder to the root of your SD card, replacing the included files.
 3. Turn on **Enable game patching** in Luma3DS, then restart the game.
 
-Both files are required. No game artwork or fonts are bundled; the patch uses
+For USA, use the base-game ZIP if the update is not installed, or the update ZIP
+if it is installed. They use the same title ID but different patches.
+For the USA update build, remove any old `exheader.bin` from the title folder;
+this build uses `code.ips` and `options.dat`.
+
+No game artwork or fonts are bundled; the patch uses
 those already in your game. You don't need to extract any game files to install it.
 
 ## Options
@@ -48,12 +56,29 @@ C-stick and ZL/ZR options use the extra controls on New Nintendo 3DS models.
 
 Adjust music, sound effects and voice volume using the game's own sliders.
 
+### Gameplay (SMT IV: Apocalypse Backports)
+
+All gameplay mechanics are toggleable individually and default to Original SMT IV:
+
+- **Hama / Mudo**: Apocalypse-style Light/Dark damage skills; adds an instant-kill bonus only when the caster is Smirking.
+- **Smirk**: Removes defender Smirk's 85% dodge and crit/weakness immunity, strips defender Smirk immediately on a weakness hit, and lets attacker Smirk pierce Resist, Null, and Drain.
+- **Passive Estoma**: Walking into lower-level non-event enemies banishes them automatically while Estoma Sword is active.
+- **Free Charon Revive**: Revive at the River Styx for 0 Macca.
+
+### Partner Selector (`Y → Party → Partner`)
+
+Choose your active battle partner (**Jonathan**, **Walter**, or **Isabeau**) directly from the Party menu, or press **X** to return to **Auto** (original random selection). Press **L / R** to switch between Status (level, HP/MP, affinities, stats, power) and Skills. Only partners currently in your party can be set as active.
+
+### Offline Add-On Content
+
+Replaces the defunct Nintendo eShop **Add-On Content** menu on the title screen with an offline viewer that reads your locally installed DLC directly via 3DS FS IPC, displaying each installed add-on's name, category, description, and block size without requiring an internet connection.
+
 ### Saving
 
-Graphics and control settings are saved to:
+Graphics, control, gameplay and partner settings are saved to:
 
 ```text
-luma/titles/0004000000141C00/settings.dat
+luma/titles/<title-id>/settings.dat
 ```
 
 Settings save automatically and load when you start the game. Audio settings use
@@ -62,7 +87,7 @@ delete `settings.dat`. This does not affect your game saves.
 
 ## Build from source
 
-Requires Python 3, Pillow, devkitARM and your own decrypted EU game extraction.
+Requires Python 3, Pillow, devkitARM and your own decrypted game files.
 See the [build instructions](docs/BUILDING.txt).
 
 ## Credits and license

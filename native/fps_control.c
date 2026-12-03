@@ -3,7 +3,7 @@
 #include <stdint.h>
 #define W(a) (*(volatile uint32_t *)(a))
 #define B(a) (*(volatile unsigned char *)(a))
-#define S 0x500000u
+#define S 0x504000u
 #define ACTIVE W(S+0x1d8)
 #define REQUEST W(0x4eff84)
 #define HALF 0x3f000000u
@@ -25,14 +25,14 @@ void smt_fps_begin(void) {
             W(S)=(W(S)+0x10000u)|1u;
             B(S+5)=0;B(S+0x80)=0;
             B(S+0x82)=B(S+0x83)=1;
-            B(0x4fbfc4)=1;
+            B(0x4fffc4)=1;
         } else {
             /* Undo the camera midpoint before returning to native logic.
              * Sprite/extension values normally restore at scheduler run-end. */
             frame_c();spr_restore();
-            unsigned sw=W(0x4fdfdc);
-            for(unsigned i=0;i<2;i++) if(sw&(1u<<i)) W(0x4d9758+i*20)=W(0x4fdfd4+i*4);
-            W(0x4fdfdc)=0;
+            unsigned sw=W(0x501fdc);
+            for(unsigned i=0;i<2;i++) if(sw&(1u<<i)) W(0x4d9758+i*20)=W(0x501fd4+i*4);
+            W(0x501fdc)=0;
             W(0x4e39e0+0x1c0)=W(S+0x1e0);
             W(0x4e39e0+0x1c4)=W(S+0x1e4);
             B(S+4)=1;W(S+8)=ONE;
