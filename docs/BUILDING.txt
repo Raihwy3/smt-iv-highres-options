@@ -1,0 +1,118 @@
+Building SMT IV: Unofficial Definitive Edition
+
+Requires Python 3, Pillow, and devkitARM from devkitPro. Set `DEVKITARM` if the
+toolchain is outside `/opt/devkitpro/devkitARM`. The required upstream source subset
+is already included under `vendor/`.
+
+Europe
+
+Supply your own decrypted EU extraction with this layout:
+
+```text
+game/
+  exheader.bin
+  exefs/code.bin
+  romfs/...
+```
+
+The builder checks the executable SHA-256 before patching:
+
+```text
+834938d18d2b7c688311c46c27bed813d0d7a9f8e3cbb61da8a6a3f23d360ebd
+```
+
+```sh
+python3 -m pip install -r requirements.txt
+python3 tools/build_burroughs.py --dump /path/to/game --full-settings --runtime-assets --output build/release
+```
+
+The result is `build/release/smt4-eu-settings-runtime.zip`. The command runs all
+nine CPU suites and checks archive integrity. Reference RomFS reconstructions and
+image previews stay under the ignored build directory; they are not installed or
+included in the release ZIP.
+
+USA base game
+
+```sh
+python3 tools/import_us.py --game '/path/to/game.3ds'
+python3 tools/build_us.py --version base
+```
+
+The result is `build/us10/smt-iv-unofficial-definitive-edition-usa-base.zip`. This ZIP is for
+the USA base executable without the update installed. Its executable SHA-256 is:
+
+```text
+1f98884fe997af22e032a14c51a46c872b05b0e079a0f29e307b0e059cfaa558
+```
+
+USA with the update installed
+
+Extract the build inputs from your decrypted USA base game and update:
+
+```sh
+python3 tools/import_us.py --game '/path/to/game.3ds' --update '/path/to/update.cia'
+python3 tools/build_us.py
+```
+
+The result is `build/us11/smt-iv-unofficial-definitive-edition-usa.zip`. Both images remain
+unchanged. Only the executable and resources needed for the build are extracted
+under `local/us11/`; these files are not included in the patch.
+
+USA update on standard Luma (SD loader)
+
+External ExHeader overrides can stop installed updates from loading. Build the
+SD loader variant to retain the original ExHeader:
+
+```sh
+python3 tools/build_us.py --sd-loader --output build/usa-sd-loader
+```
+
+The result is `build/usa-sd-loader/smt-iv-unofficial-definitive-edition-usa-update-sd.zip`.
+Remove the earlier `exheader.bin` from the title's Luma directory, then install
+`code.ips` and `options.dat` from this ZIP. Keep `settings.dat`.
+
+The IPS stays within the original executable size. Its small startup loader
+checks the executable version, reads our code from `options.dat`, validates its
+header/checksum, allocates memory through Luma and makes only the code pages
+executable. Runtime resources and interpolation data remain writable. No game
+artwork, fonts or executable dump are placed in `options.dat`.
+
+The loader uses standard Luma's existing memory SVCs, service access and SD
+permissions; a custom Luma build is not needed. CPU speed/L2 are requested through
+PTM rather than an ExHeader flag. The SD loader suite executes file IPC, memory
+mapping, cache maintenance and permission changes with modeled kernel/services,
+including missing/truncated/corrupt files and cleanup after failures.
+
+Reference implementation inspected: LumaTeam/Luma3DS commit
+`c7790ee1d79574471f948e1078bb6f2c5c620e9b` (`svcHandler.s`, `svc.c`,
+`svc/ControlMemoryUnsafe.c`, `svc/wrappers.s`, `sm/source/processes.c` and
+`pm/source/launch.c`). The loader is our own code calling those interfaces.
+
+The USA builder requires executable SHA-256:
+
+```text
+30c2fde6c31bdf2c2b08c74183523118a5eec048f0e0bf48f5b46fd136c495a1
+```
+
+`ports/us10.json` and `ports/us11.json` map the shared EU sources and CPU fixtures
+to the matching USA executable. The builder generates regional sources under
+the build directory and runs the same nine suites. The base build also checks
+the native mutex call that crashed when an update patch was used on a base game.
+FPS code uses a separate map for each executable.
+
+Checks execute ARM hooks for menu navigation, drawing positions, touch, rendering,
+camera/buttons, effects, FPS timing and preference FS IPC. GPU/FS services are
+modeled where necessary, so these checks do not replace console testing.
+
+Offline Add-On Content
+The title entry uses the normal title-panel transition, avoiding the shop
+process entirely. The browser queries am:app for installed DLC contents and
+reads quest names from their local RomFS tables. Missing names fall back to
+content indices. It sends no purchase, download, delete or network commands.
+Names, fonts and artwork are read on the console; no game assets are bundled.
+check_offline_addons.py executes the compiled route, IPC and UI logic with
+modeled system services. Console validation is still required.
+IPC references:
+https://github.com/devkitPro/libctru/blob/master/libctru/source/services/am.c
+https://github.com/devkitPro/libctru/blob/master/libctru/source/services/fs.c
+https://github.com/devkitPro/libctru/blob/master/libctru/source/romfs_dev.c

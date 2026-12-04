@@ -1,0 +1,77 @@
+SMT IV EU -- runtime Settings patch
+Title: 0004000000141C00
+
+INSTALL
+Merge the included luma folder onto the SD card, replacing code.ips and
+exheader.bin. Fully close and restart the game. Keep Luma game patching on.
+No plugin, rehid or PC asset-generation step is needed.
+
+When upgrading from our previous Settings builds, remove these OLD overrides
+from luma/titles/0004000000141C00/romfs/ on the SD card:
+  camp/CampComTable.tbb
+  title/TitleTable.tbb
+  tex/commandmenu.ttd
+  tex/config.ttd
+  tex/configGroupTable.tgd
+  tex/stex/commandmenu/menu_icon001.stex
+  tex/stex/config/config001.stex
+Leave files belonging to other mods alone. These seven files are not included
+or needed by this build; leaving them installed can retain the old artwork.
+
+This package installs only code.ips and the required process metadata in
+exheader.bin. It contains no RomFS artwork, fonts or complete game tables.
+The patch reads the installed game's resources and adds command records in
+RAM. Icon lettering draws glyph rectangles from the loaded command atlas;
+title and option text use the appropriate native font renderer. This happens
+in the game; it requires no extraction or rebuilding by the player.
+
+UI CHANGES
+Burroughs > Settings opens Graphics / Controls / Audio as native icon commands.
+Icon labels reuse the game's existing command-letter artwork, without scaling,
+fading or adding an outline. Idle/selected glyphs retain their original sizes,
+antialiasing, border and native vertex colors. They share a baseline and are
+centered under icons at the game's untouched 38-pixel command spacing. The actual native icon drawer
+is exercised to verify these visible positions, including selected icons.
+The corresponding native touch rectangles move with those icons. Neighboring
+label shadows are excluded from glyph crops, and selected Controls has an
+extra pixel between o/l. Graphics uses the common glyph baseline. Audio
+uses Mido's full-size d and a fuller i stroke in both idle/selected states.
+Native game icons are reused. The Settings and category headers use native
+text over the game's existing black header strips.
+
+FEATURES
+Graphics: five display modes, 30/60 FPS, Ghosting and Bloom switches.
+Controls: horizontal/vertical sensitivity, vertical camera, combined camera
+inversion, up/down limits, L+R tilt reset and ZL/ZR action choices.
+Audio: the game's BGM, SE and Voice volume settings and live update paths.
+Main-menu Settings has a compact Graphics / Controls / Audio text list using
+the main title menu's own font, selection strip, colors and 27-pixel spacing.
+Text origins snap to whole pixels, including the odd-width Graphics label.
+It has no large option cards or category icons. Each entry opens its option
+page; Back returns to the category list, and Back again returns to the title.
+
+Left/right applies changes immediately; X resets the current option.
+Sensitivity, limits and audio use native sliders. Native touch and Back
+remain available. Graphics and control preferences save automatically to:
+  luma/titles/0004000000141C00/settings.dat
+The game creates this small private file; keep it when replacing the patch.
+It stores Display Mode, Frame Rate, Ghosting, Bloom, both sensitivities,
+vertical camera/inversion/limits, tilt reset and both ZL/ZR actions. Changes
+are coalesced, and leaving a settings page flushes them immediately. Values
+load on the first input frame of the next launch, before opening Settings.
+Missing/damaged files retain defaults; failed SD writes retry. Audio still
+uses the game's native configuration/save-dirty path. Game saves are separate.
+
+VALIDATION
+Included reports cover executed ARM resource hooks, native submenu and Back
+navigation, matching icon/touch positions, text centering/baselines, sliders,
+audio, camera/buttons, display paths, effects and FPS timing. Command glyph
+submissions are checked against original atlas coordinates, native color and
+unscaled geometry. Title category drawing and native touch transitions are
+also executed. GPU services are modeled. Actual lettering, rendering, touch feel and
+performance still need checking on the console. Preferences tests execute
+the actual FS IPC packets with modeled storage, including cold-start loading,
+corruption and failed-write retries. Actual SD persistence remains a console
+check: change settings, leave the page, fully restart and check the values.
+
+See CREDITS.txt and LICENSE-smt4-60fps.txt for the MIT FPS patch attribution.
