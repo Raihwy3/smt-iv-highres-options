@@ -12,8 +12,9 @@ def verify(dump,build):
     report=json.loads((build/'manifest.json').read_text());syms=report['symbols']
     code=apply_ips((dump/'exefs/code.bin').read_bytes(),(build/'luma/titles/0004000000141C00/code.ips').read_bytes())
     class SD(Arm):
-        def __init__(self,disk=None):
+        def __init__(self,disk=None,has_dir=True):
             super().__init__(code);self.disk=disk;self.handles=set();self.writes=0;self.requests=0;self.fail=None;self.applied=[]
+            self.has_dir=has_dir;self.dirs=[];self.archive_open=False
             self.stubs[syms['smt_ipc_buffer']]=lambda cpu:cpu.r.__setitem__(0,0x8e0000)
             self.stubs[syms['smt_ipc_connect']]=self.connect
             self.stubs[syms['smt_ipc_send']]=self.send
@@ -44,8 +45,21 @@ def verify(dump,build):
                 assert path=='/luma/titles/0004000000141C00/settings.dat'
                 assert cpu.read(c+24)==len(path)+1 and cpu.read(c+44)==((len(path)+1)<<14)|2
                 flags=cpu.read(c+28);assert flags in (1,6)
-                if (flags==1 and self.disk is None) or self.fail=='write':result=0xffffffff
+                if (flags==1 and self.disk is None) or self.fail=='write' or (flags==6 and not self.has_dir):result=0xffffffff
                 else:self.handles.add(0x812);cpu.write(c+12,0x812)
+            elif cmd==0x80c00c2:
+                assert h==0x811 and [cpu.read(c+4*i) for i in range(1,4)]==[9,1,1] and cpu.read(c+16)==((1<<14)|2)
+                self.archive_open=True;cpu.write(c+8,0x11223344);cpu.write(c+12,0x55667788)
+            elif cmd==0x8090182:
+                assert h==0x811 and self.archive_open and cpu.read(c+4)==0
+                assert cpu.read(c+8)==0x11223344 and cpu.read(c+12)==0x55667788 and cpu.read(c+16)==3 and cpu.read(c+24)==0
+                dpath=read_string(cpu,cpu.read(c+32))
+                assert cpu.read(c+20)==len(dpath)+1 and cpu.read(c+28)==((len(dpath)+1)<<14)|2
+                self.dirs.append(dpath)
+                if dpath=='/luma/titles/0004000000141C00':self.has_dir=True
+            elif cmd==0x80e0080:
+                assert h==0x811 and self.archive_open and cpu.read(c+4)==0x11223344 and cpu.read(c+8)==0x55667788
+                self.archive_open=False
             elif cmd in (0x80200c2,0x8030102):
                 assert h==0x812 and cpu.read(c+4)==cpu.read(c+8)==0 and cpu.read(c+12)==28
                 writing=cmd==0x8030102
@@ -94,6 +108,11 @@ def verify(dump,build):
     n.write(0x4eff30,75);n.fail='write';n.flush();assert n.writes==1 and n.read(STATE+4)==300 and not n.handles
     n.fail=None;n.flush();assert n.writes==2 and n.read(STATE+4)==0 and not n.handles
     q=SD();q.fail='connect';q.poll();assert q.read(STATE)==0 and q.read(STATE+4)==300 and not q.handles
+    # Emulator scenario: /luma/titles/<TITLE_ID> does not exist yet on virtual SDMC.
+    e=SD(has_dir=False);e.poll();assert e.read(STATE)==1 and not e.dirs
+    e.write(0x4eff30,125);e.flush()
+    assert e.dirs==['/luma','/luma/titles','/luma/titles/0004000000141C00'] and not e.archive_open
+    assert e.writes==1 and e.disk is not None and not e.handles
     return dict(passed=True,cold_start_restore=True,all_graphics_and_controls=True,coalesced_auto_save=True,
                 immediate_flush=True,original_saves_untouched=True,corrupt_record_defaults=True,io_failure_retry=True,
                 fs_ipc_packets_checked=True,handles_closed=True,

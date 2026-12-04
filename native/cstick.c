@@ -10,8 +10,10 @@
 typedef uint32_t u32;
 typedef int32_t s32;
 typedef uint64_t u64;
-#define SHARED ((volatile u32 *)0x13fff000)
-#define HID_SHARED ((volatile u32 *)0x13ffe000)
+#define SHARED_ADDR 0x13ff0000u
+#define HID_SHARED_ADDR 0x13fe0000u
+#define SHARED ((volatile u32 *)SHARED_ADDR)
+#define HID_SHARED ((volatile u32 *)HID_SHARED_ADDR)
 typedef struct { s32 status; u32 service, memory, event, initialized, mapped; s32 x; u32 zr; } Stick;
 #define STICK ((volatile Stick *)0x4eff10)
 extern volatile u32 *smt_ipc_buffer(void);
@@ -45,7 +47,7 @@ __attribute__((noinline)) u32 smt_srv_open(u32 lo,u32 hi,u32 len) {
 static void gyro_shutdown(void) {
     volatile u32 *c=smt_ipc_buffer();
     CAMERA_OPTIONS->gyro_z=0;CAMERA_OPTIONS->gyro_y=0;
-    if(GYRO->mapped) { smt_mem_unmap(GYRO->memory,0x13ffe000); GYRO->mapped=0; }
+    if(GYRO->mapped) { smt_mem_unmap(GYRO->memory,HID_SHARED_ADDR); GYRO->mapped=0; }
     if(GYRO->enabled) { c[0]=0x140000; (void)send(GYRO->service); GYRO->enabled=0; }
     if(GYRO->memory) { smt_ipc_close(GYRO->memory); GYRO->memory=0; }
     if(GYRO->service) { smt_ipc_close(GYRO->service); GYRO->service=0; }
@@ -63,7 +65,7 @@ static void gyro_init(void) {
     c[0]=0x130000; /* HIDUSER_EnableGyroscope */
     if(send(GYRO->service)<0) goto fail;
     GYRO->enabled=1;
-    if(!smt_mem_free(0x13ffe000) || smt_mem_map(GYRO->memory,0x13ffe000)<0) goto fail;
+    if(!smt_mem_free(HID_SHARED_ADDR) || smt_mem_map(GYRO->memory,HID_SHARED_ADDR)<0) goto fail;
     GYRO->mapped=1; GYRO->status=1;
     return;
 fail:
@@ -77,7 +79,7 @@ void smt_cstick_shutdown(void) {
     CAMERA_OPTIONS->y=0;CAMERA_OPTIONS->zl=0;CAMERA_OPTIONS->lr=0;
     gyro_shutdown();
 #endif
-    if(STICK->mapped) { smt_mem_unmap(STICK->memory,0x13fff000); STICK->mapped=0; }
+    if(STICK->mapped) { smt_mem_unmap(STICK->memory,SHARED_ADDR); STICK->mapped=0; }
     if(STICK->initialized) { c[0]=0x30000; (void)send(STICK->service); STICK->initialized=0; }
     if(STICK->event) { smt_ipc_close(STICK->event); STICK->event=0; }
     if(STICK->memory) { smt_ipc_close(STICK->memory); STICK->memory=0; }
@@ -95,7 +97,7 @@ static void initialize(void) {
     c[0]=0x20080; c[1]=10; c[2]=0;
     if(send(STICK->service)<0) goto fail;
     STICK->initialized=1;
-    if(!smt_mem_free(0x13fff000) || smt_mem_map(STICK->memory,0x13fff000)<0) goto fail;
+    if(!smt_mem_free(SHARED_ADDR) || smt_mem_map(STICK->memory,SHARED_ADDR)<0) goto fail;
     STICK->mapped=1; STICK->status=1;
     return;
 fail:
@@ -154,12 +156,12 @@ void smt_cstick_poll(void) {
                 s32 sz=0,sp=0,bz=GYRO->bias_z>>4,bp=GYRO->bias_p>>4;
                 u32 prev=GYRO->last_idx;
                 if(prev>31 || prev==gidx) {
-                    const volatile int16_t *e=(const volatile int16_t *)(0x13ffe000+0x178+gidx*6);
+                    const volatile int16_t *e=(const volatile int16_t *)(HID_SHARED_ADDR+0x178+gidx*6);
                     sp=(s32)e[0]-bp; sz=(s32)e[1]-bz;
                 } else {
                     for(u32 n=0;n<16 && prev!=gidx;n++) {
                         prev=(prev+1)&31;
-                        const volatile int16_t *e=(const volatile int16_t *)(0x13ffe000+0x178+prev*6);
+                        const volatile int16_t *e=(const volatile int16_t *)(HID_SHARED_ADDR+0x178+prev*6);
                         sp+=(s32)e[0]-bp; sz+=(s32)e[1]-bz;
                     }
                 }
@@ -175,7 +177,7 @@ void smt_cstick_poll(void) {
         if(GYRO->status==1) {
             u32 gidx=HID_SHARED[0x168/4];
             if(gidx<=31) {
-                const volatile int16_t *e=(const volatile int16_t *)(0x13ffe000+0x178+gidx*6);
+                const volatile int16_t *e=(const volatile int16_t *)(HID_SHARED_ADDR+0x178+gidx*6);
                 s32 p=e[0], z=e[1];
                 s32 dp=p-GYRO->prev_p, dz=z-GYRO->prev_z;
                 if(dp<0)dp=-dp;

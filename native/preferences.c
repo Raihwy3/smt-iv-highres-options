@@ -20,6 +20,7 @@ extern volatile U *smt_ipc_buffer(void);
 extern int smt_ipc_send(U),smt_ipc_connect(U*,const char*);
 extern void smt_ipc_close(U);
 extern bool smt_renderer_apply(SmtMode);
+extern void smt_ensure_luma_dir(U fs);
 static const char path[]="/luma/titles/0004000000141C00/settings.dat";
 static const U percentages[]={50,75,100,125,150,175,200};
 static CODE int send(U h) {
@@ -37,12 +38,16 @@ static CODE int transfer(Record *record,unsigned writing) {
     fs=c[3];c[0]=0x8010002;c[1]=0x20;c[2]=0;
     if(send(fs)<0)goto done;
     result=0;
-    c[0]=0x8030204;c[1]=0;c[2]=9;c[3]=1;c[4]=1;c[5]=3;
-    c[6]=sizeof(path);c[7]=writing?6:1;c[8]=0;
-    c[9]=(1<<14)|0x802;c[10]=(U)"";
-    c[11]=(sizeof(path)<<14)|2;c[12]=(U)path;
-    if(send(fs)<0)goto done;
-    file=c[3];c[0]=writing?0x8030102:0x80200c2;
+    for(unsigned attempt=0;attempt<2;attempt++) {
+        c[0]=0x8030204;c[1]=0;c[2]=9;c[3]=1;c[4]=1;c[5]=3;
+        c[6]=sizeof(path);c[7]=writing?6:1;c[8]=0;
+        c[9]=(1<<14)|0x802;c[10]=(U)"";
+        c[11]=(sizeof(path)<<14)|2;c[12]=(U)path;
+        if(send(fs)>=0){file=c[3];break;}
+        if(!writing || attempt)goto done;
+        smt_ensure_luma_dir(fs);
+    }
+    c[0]=writing?0x8030102:0x80200c2;
     c[1]=c[2]=0;c[3]=sizeof(Record);
     if(writing){c[4]=1;c[5]=(sizeof(Record)<<4)|10;c[6]=(U)record;}
     else {c[4]=(sizeof(Record)<<4)|12;c[5]=(U)record;}

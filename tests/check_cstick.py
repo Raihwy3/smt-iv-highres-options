@@ -14,7 +14,7 @@ from arm_subset import Arm,signed
 
 ROOT=Path(__file__).resolve().parents[1]
 STATE=0x4eff10
-SHARED=0x13fff000
+SHARED=0x13ff0000
 TLS=0x1ff82000
 CMD=TLS+0x80
 ERR=0xd8e007f7
@@ -111,7 +111,7 @@ class KernelArm(Arm):
             r[0]=ERR if transport else 0
             self.write(CMD+4,ERR if failure else 0)
         elif n==0x02:
-            assert r[2] in (SHARED,0x13ffe000)
+            assert r[2] in (SHARED,0x13fe0000)
             addr=r[2]
             r[0]=ERR if (addr==SHARED and self.fail=='query') else 0
             r[1:6]=[addr,4096,0,1 if (addr==SHARED and self.fail=='occupied') else 0,0]
@@ -121,14 +121,14 @@ class KernelArm(Arm):
                 r[0]=ERR if self.fail=='map' else 0
                 self.mapped=not r[0]
             else:
-                assert r[:4]==[0x203,0x13ffe000,1,0x10000000]
+                assert r[:4]==[0x203,0x13fe0000,1,0x10000000]
                 r[0]=0;self.gyro_mapped=True
         elif n==0x20:
             if r[0]==0x103:
                 assert r[:2]==[0x103,SHARED] and self.mapped
                 self.mapped=False;r[0]=0
             else:
-                assert r[:2]==[0x203,0x13ffe000] and getattr(self,'gyro_mapped',False)
+                assert r[:2]==[0x203,0x13fe0000] and getattr(self,'gyro_mapped',False)
                 self.gyro_mapped=False;r[0]=0
         elif n==0x28:
             r[0],r[1]=self.now&0xffffffff,self.now>>32

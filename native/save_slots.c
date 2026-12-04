@@ -61,6 +61,30 @@ __attribute__((noinline)) static int sd_xfer(U file, U off, void *buf, U len, un
     return 1;
 }
 
+/* Ensures /luma/titles/<TITLE_ID> exists on SDMC (needed on emulators where
+ * mods live under load/mods/ rather than sdmc/luma/titles/). */
+__attribute__((noinline)) void smt_ensure_luma_dir(U fs) {
+    volatile U *c = smt_ipc_buffer();
+    c[0] = 0x80c00c2; c[1] = 9; c[2] = 1; c[3] = 1;
+    c[4] = (1u << 14) | 2u; c[5] = (U)"";
+    if (send(fs) < 0) return;
+    U alo = c[2], ahi = c[3];
+    static const char base[] = "/luma/titles/0004000000141C00";
+    static const uint8_t lens[3] = {5, 12, 29};
+    char buf[30];
+    for (unsigned i = 0; i < 3; i++) {
+        unsigned n = lens[i];
+        for (unsigned j = 0; j < n; j++) buf[j] = base[j];
+        buf[n] = 0;
+        c[0] = 0x8090182; c[1] = 0; c[2] = alo; c[3] = ahi;
+        c[4] = 3; c[5] = n + 1; c[6] = 0;
+        c[7] = ((n + 1) << 14) | 2u; c[8] = (U)buf;
+        (void)send(fs);
+    }
+    c[0] = 0x80e0080; c[1] = alo; c[2] = ahi;
+    (void)send(fs);
+}
+
 /* Transfers 128-byte header (offset 0) and optional body (offset 128) on SDMC.
  * If hdr == 0 && body == 0, performs an existence check only. Returns 1 on success. */
 __attribute__((noinline)) static int sd_save_io(
@@ -74,12 +98,15 @@ __attribute__((noinline)) static int sd_save_io(
     if (!fs) return 0;
     c[0] = 0x8010002; c[1] = 0x20; c[2] = 0;
     if (send(fs) < 0) goto done;
-    c[0] = 0x8030204; c[1] = 0; c[2] = 9; c[3] = 1; c[4] = 1; c[5] = 3;
-    c[6] = sizeof(path); c[7] = writing ? 6u : 1u; c[8] = 0;
-    c[9] = (1u << 14) | 0x802u; c[10] = (U)"";
-    c[11] = (sizeof(path) << 14) | 2u; c[12] = (U)path;
-    if (send(fs) < 0) goto done;
-    file = c[3];
+    for (unsigned attempt = 0; attempt < 2; attempt++) {
+        c[0] = 0x8030204; c[1] = 0; c[2] = 9; c[3] = 1; c[4] = 1; c[5] = 3;
+        c[6] = sizeof(path); c[7] = writing ? 6u : 1u; c[8] = 0;
+        c[9] = (1u << 14) | 0x802u; c[10] = (U)"";
+        c[11] = (sizeof(path) << 14) | 2u; c[12] = (U)path;
+        if (send(fs) >= 0) { file = c[3]; break; }
+        if (!writing || attempt) goto done;
+        smt_ensure_luma_dir(fs);
+    }
     ok = 1;
     if (hdr && !sd_xfer(file, 0u, hdr, 128u, writing)) ok = 0;
     if (ok && body && body_len && !sd_xfer(file, 128u, body, body_len, writing)) ok = 0;
